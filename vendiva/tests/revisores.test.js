@@ -3,6 +3,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { levantar } from './ayuda.js';
 import { prepararCuentaRevisores } from '../server/scripts/cuenta-revisores.js';
+import { OBJETIVOS, objetivoDisponible } from '../shared/datos.js';
 
 let s;
 before(async () => { s = await levantar(); });
@@ -26,4 +27,12 @@ test('cuenta de revisores: plan Pro sin cobro, registro completo y productos de 
   assert.ok(e.productos.every((p) => p.nombre.includes('(ejemplo)')));
   assert.equal(e.vitrina.disponible, true);
   assert.equal(e.pagos.suscripcion, null, 'sin suscripción: no hay cobro');
+
+  // Su meta cumple la regla de metas y el revisor ve las 4 disponibles.
+  assert.equal(e.perfil.seguidores, 1200);
+  assert.equal(e.perfil.objetivo, 'vender_mas');
+  for (const o of OBJETIVOS) assert.equal(objetivoDisponible(o.id, e.perfil.seguidores).disponible, true, o.id);
+  // Y si el revisor toca algo en Mi cuenta, el servidor acepta guardar su meta tal como está.
+  const g = await c.patch('/api/perfil', { objetivo: e.perfil.objetivo });
+  assert.equal(g.estado, 200, JSON.stringify(g.json));
 });

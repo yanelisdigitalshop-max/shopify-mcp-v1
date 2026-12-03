@@ -57,8 +57,10 @@ export async function prepararCuentaRevisores(db, { correo, contrasena, config, 
         [u.id, hash, pro.creditosTextoMes, pro.creditosVideoMes, periodo],
       );
     }
+    // 1.200 seguidores: arriba de los 1.000 que piden la regla de metas, el en vivo de TikTok y el
+    // programa piloto. Así el revisor ve todas las metas disponibles y "Vender más" es válida.
     await t.query(
-      `update perfiles set nicho = 'Belleza y cuidado del cabello', seguidores = 350, modo_grabacion = 'sin_camara',
+      `update perfiles set nicho = 'Belleza y cuidado del cabello', seguidores = 1200, modo_grabacion = 'sin_camara',
               objetivo = 'vender_mas', redes = '["tiktok","instagram"]'::jsonb, onboarding_paso = 6, onboarding_completo = true
         where usuaria_id = $1`,
       [u.id],
