@@ -111,3 +111,14 @@ test('el nombre viejo no aparece en ningún archivo de la app', () => {
   };
   revisar(RAIZ);
 });
+
+test('videos: en Gratis los cortos son de 20 s (2 clips) y cuestan el doble; lo demás, 10 s', async () => {
+  const { videoDelPlan, DURACION_VIDEO_GRATIS_SEGUNDOS } = await import('../shared/datos.js');
+  assert.equal(DURACION_VIDEO_GRATIS_SEGUNDOS, 20);
+  assert.deepEqual(videoDelPlan('gratis', 'corto'), { segundos: 20, clips: 2, costo: 40 });
+  assert.deepEqual(videoDelPlan('gratis', 'desde_foto'), { segundos: 10, clips: 1, costo: 20 });
+  for (const plan of ['esencial', 'crecimiento', 'pro']) {
+    assert.deepEqual(videoDelPlan(plan, 'corto'), { segundos: 10, clips: 1, costo: 20 }, plan);
+    assert.deepEqual(videoDelPlan(plan, 'desde_foto'), { segundos: 10, clips: 1, costo: 20 }, plan);
+  }
+});

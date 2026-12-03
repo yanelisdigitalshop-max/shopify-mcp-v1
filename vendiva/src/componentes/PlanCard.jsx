@@ -1,6 +1,6 @@
 // Tarjeta de un plan. Muestra solo los datos fijos: precio, créditos (texto y video), productos, buscador y Vitrina (solo Pro).
 
-import { DURACION_VIDEO_SEGUNDOS, LIMITES_GRATIS, esPlanPro, formatoNumero, planFrenaEnCero } from '../../shared/datos.js';
+import { DURACION_VIDEO_GRATIS_SEGUNDOS, LIMITES_GRATIS, esPlanPro, formatoNumero, planFrenaEnCero } from '../../shared/datos.js';
 
 /** `accion`: el botón para elegir este plan (Parte 7). `nota`: una línea debajo, por ejemplo «Desde el 1 de enero». */
 export function PlanCard({ plan, actual = false, accion = null, nota = null }) {
@@ -30,7 +30,7 @@ export function PlanCard({ plan, actual = false, accion = null, nota = null }) {
         <div className="flex items-baseline justify-between gap-3 pl-3">
           <dt className={actual ? 'text-orange-100/75' : 'text-stone-600'}>De video</dt>
           <dd className="text-right font-semibold tabular-nums">
-            {plan.creditosVideoMes > 0 ? formatoNumero(plan.creditosVideoMes) : `${LIMITES_GRATIS.videoGratisMes} video gratis de ${DURACION_VIDEO_SEGUNDOS} s`}
+            {plan.creditosVideoMes > 0 ? formatoNumero(plan.creditosVideoMes) : `${LIMITES_GRATIS.videoGratisMes} video gratis de ${DURACION_VIDEO_GRATIS_SEGUNDOS} s`}
           </dd>
         </div>
         <div className="flex items-baseline justify-between gap-3">

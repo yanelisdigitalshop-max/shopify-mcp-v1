@@ -28,7 +28,7 @@ export function crearRunwayFalso() {
     async crearVideo(p) {
       llamadas.push({ tipo: 'crear', ...p });
       if (control.demoraMs) await new Promise((ok) => setTimeout(ok, control.demoraMs));
-      if (control.fallarCrear) throw control.fallarCrear;
+      if (control.fallarCrear && (control.fallarCrearEn == null || llamadas.filter((l) => l.tipo === 'crear').length === control.fallarCrearEn)) throw control.fallarCrear;
       const id = `tarea-${siguienteTarea++}`;
       tareas.set(id, { estado: 'procesando', url: null });
       return { tareaId: id };
@@ -38,6 +38,10 @@ export function crearRunwayFalso() {
       const t = tareas.get(id);
       t.estado = resultado;
       t.url = resultado === 'listo' ? enlace() : null;
+    },
+    /** Termina todas las tareas que siguen en proceso (los 2 clips de un video de 20 s, por ejemplo). */
+    terminarProcesando(resultado = control.resultado) {
+      for (const [id, t] of tareas) if (t.estado === 'procesando') this.terminar(id, resultado);
     },
     /** Todos los enlaces dados hasta ahora dejan de servir (pasaron las 24 a 48 horas). */
     vencerEnlaces() {

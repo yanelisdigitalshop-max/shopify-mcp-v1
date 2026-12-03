@@ -49,7 +49,7 @@ export const CREACIONES = {
 
 // Parte 4: videos con IA (Runway Gen-4 Turbo, desde la foto del producto). Gastan créditos de video.
 export const MOTOR_VIDEO = { id: 'runway', nombre: 'Runway', modelo: 'Gen-4 Turbo' };
-export const DURACION_VIDEO_SEGUNDOS = 10;
+export const DURACION_VIDEO_SEGUNDOS = 10; // lo que dura un clip de Runway
 export const VIDEOS_POR_TIPO = 3;
 export const TIPOS_VIDEO = {
   corto: { id: 'corto', nombre: 'Video corto', plural: '3 videos cortos', costo: COSTOS_CREDITOS.videoCorto },
@@ -63,10 +63,26 @@ export const TIPOS_VIDEO = {
  */
 export const videoFrenaEnCero = () => true;
 
+/**
+ * Cómo es un video según el plan (decisión de la dueña, 3 dic 2026):
+ *   - Plan Gratis, videos cortos (el gratis del mes y los adicionales): 20 segundos, hechos con
+ *     2 clips de 10 s de Runway unidos en un solo video. Cada clip lleva su prompt, guion y gancho.
+ *     Cuesta el doble de créditos de video que uno de 10 s (y 100 créditos de Runway, 1 USD).
+ *   - Todo lo demás (planes de pago, videos desde la foto): 10 segundos, 1 clip.
+ */
+export function videoDelPlan(planId, tipo) {
+  const base = TIPOS_VIDEO[tipo];
+  if (planFrenaEnCero(planId) && tipo === 'corto') {
+    return { segundos: DURACION_VIDEO_SEGUNDOS * 2, clips: 2, costo: base.costo * 2 };
+  }
+  return { segundos: DURACION_VIDEO_SEGUNDOS, clips: 1, costo: base.costo };
+}
+export const DURACION_VIDEO_GRATIS_SEGUNDOS = DURACION_VIDEO_SEGUNDOS * 2;
+
 // Voz de los videos (Parte 4). Voz real: ella graba su voz en la app, gratis y sin límite.
 // Voz de IA: ElevenLabs narra el guion con una voz femenina en español (2 créditos de texto).
 export const MOTOR_VOZ = { id: 'elevenlabs', nombre: 'ElevenLabs' };
-export const VOZ_REAL_MAX_SEGUNDOS = DURACION_VIDEO_SEGUNDOS; // lo que dura el video
+export const VOZ_REAL_MAX_SEGUNDOS = DURACION_VIDEO_SEGUNDOS; // lo que dura un video de 1 clip (con 2 clips, lo que dure el video)
 
 /** Esencial, Crecimiento y Pro. Tendencias, buscador sin límite y productos sin tope son solo de pago. */
 export const esPlanDePago = (planId) => planId !== 'gratis';
@@ -107,7 +123,7 @@ export const PAQUETES_CREDITOS = [
 
 // Topes del plan Gratis (además de maxProductos).
 export const LIMITES_GRATIS = {
-  videoGratisMes: 1, // 1 video corto de 10 segundos al mes, sin créditos: el gancho para pasarse a pago
+  videoGratisMes: 1, // 1 video corto de 20 segundos (2 clips) al mes, sin créditos: el gancho para pasarse a pago
   busquedasMes: 60, // buscador de productos (FastMoss); decisión de la dueña, 13 nov 2026
   guionesMes: 100, // veces que puede tocar "Crear mis 3 guiones" en el mes
   vocesIAMes: 3, // narraciones con voz de IA al mes; para más, créditos de paquete o subir de plan

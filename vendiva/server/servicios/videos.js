@@ -1,7 +1,10 @@
 // Parte 4: videos con IA (Runway Gen-4 Turbo) desde la foto del producto.
 //
-// Por producto: 3 videos cortos y 3 videos desde la foto, de 10 segundos, verticales.
-//   - Cada video cuesta 20 créditos de VIDEO. Gratis tiene 1 video corto gratis al mes.
+// Por producto: 3 videos cortos y 3 videos desde la foto, verticales.
+//   - De 10 segundos (1 clip de Runway) y 20 créditos de VIDEO cada uno.
+//   - Plan Gratis, videos cortos: 20 segundos, hechos con 2 clips de 10 s (cada uno con su
+//     prompt, guion y gancho) que se unen en un solo video. 40 créditos de video; el video
+//     gratis del mes es uno de estos. Ver videoDelPlan en shared/datos.js.
 //   - Antes de crear, ella confirma el costo en el aviso (costoAceptado; 0 si es el gratis).
 //   - Runway tarda de 1 a 5 minutos: se pide, se guarda la tarea y un revisor en segundo
 //     plano lo recoge cuando está listo. Ella puede salir y volver.
@@ -12,7 +15,14 @@
 //     descargarlo pasa directo de Runway al teléfono de ella.
 
 import crypto from 'node:crypto';
-import { DURACION_VIDEO_SEGUNDOS, LIMITES_GRATIS, TIPOS_VIDEO, planFrenaEnCero } from '../../shared/datos.js';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { createWriteStream } from 'node:fs';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { DURACION_VIDEO_SEGUNDOS, LIMITES_GRATIS, planFrenaEnCero, videoDelPlan } from '../../shared/datos.js';
+import { unirClips } from './mezcla.js';
 import { ErrorApp, noEncontrado, sinSesion } from '../errores.js';
 import { ErrorRunway } from '../fuentes/runway.js';
 import { ErrorIA } from '../ia/claude.js';
@@ -73,7 +83,8 @@ export async function crearVideo({ db, ia, runway, reloj, usuariaId, productoId,
       if (enCurso.rows.length) throw new ErrorApp(409, 'VIDEO_EN_PROCESO', 'Este video ya se está creando. Te avisamos cuando esté listo.');
 
       const gratis = esGratis(usuaria, tipo);
-      const costo = gratis ? 0 : TIPOS_VIDEO[tipo].costo;
+      const forma = videoDelPlan(usuaria.plan, tipo); // { segundos, clips, costo }
+      const costo = gratis ? 0 : forma.costo;
       if (costoAceptado !== costo) {
         throw new ErrorApp(409, 'FALTA_CONFIRMAR', gratis ? 'Antes de crear hay que confirmar el video gratis.' : `Antes de crear hay que confirmar el costo: ${costo} créditos de video.`, {
           datos: { costo, gratis },
@@ -89,26 +100,49 @@ export async function crearVideo({ db, ia, runway, reloj, usuariaId, productoId,
       await t.query(
         `insert into videos (id, usuaria_id, producto_id, tipo, indice, estado, duracion, gratis, creditos_cobrados, imagen_url)
          values ($1, $2, $3, $4, $5, 'preparando', $6, $7, $8, $9)`,
-        [id, usuariaId, productoId, tipo, indice, DURACION_VIDEO_SEGUNDOS, gratis, cobrado, producto.imagen_url],
+        [id, usuariaId, productoId, tipo, indice, forma.segundos, gratis, cobrado, producto.imagen_url],
       );
       const perfil = (await t.query('select * from perfiles where usuaria_id = $1', [usuariaId])).rows[0];
-      return { producto, perfil, gratis };
+      return { producto, perfil, gratis, forma };
     });
 
     // 2. Se baja la foto del producto (Runway no acepta el enlace de FastMoss tal cual);
-    // 3. Claude escribe el prompt y el guion; 4. se le pide el video a Runway (una vez).
+    // 3. Claude escribe el prompt y el guion (uno por clip); 4. se le pide a Runway (una vez por clip).
+    const tareasCreadas = [];
     try {
       const foto = await runway.fotoParaVideo(pedido.producto.imagen_url);
-      const plan = await generarPlanVideo(ia, { perfil: pedido.perfil, producto: pedido.producto, tipo, indice, segundos: DURACION_VIDEO_SEGUNDOS, ahora: reloj() });
-      await db.query('update videos set prompt = $2, guion = $3::jsonb, actualizado_en = now() where id = $1', [
-        id,
-        plan.contenido.prompt,
-        JSON.stringify({ titulo: plan.contenido.titulo, conCamara: plan.contenido.conCamara, sinCamara: plan.contenido.sinCamara, textoEnPantalla: plan.contenido.textoEnPantalla }),
-      ]);
-      const { tareaId } = await runway.crearVideo({ imagen: foto, prompt: plan.contenido.prompt, segundos: DURACION_VIDEO_SEGUNDOS });
-      await db.query("update videos set estado = 'procesando', tarea_id = $2, actualizado_en = now() where id = $1", [id, tareaId]);
+      const base = { perfil: pedido.perfil, producto: pedido.producto, tipo, indice, segundos: DURACION_VIDEO_SEGUNDOS, ahora: reloj() };
+      if (pedido.forma.clips === 1) {
+        const plan = await generarPlanVideo(ia, base);
+        await db.query('update videos set prompt = $2, guion = $3::jsonb, actualizado_en = now() where id = $1', [
+          id,
+          plan.contenido.prompt,
+          JSON.stringify({ titulo: plan.contenido.titulo, conCamara: plan.contenido.conCamara, sinCamara: plan.contenido.sinCamara, textoEnPantalla: plan.contenido.textoEnPantalla }),
+        ]);
+        const { tareaId } = await runway.crearVideo({ imagen: foto, prompt: plan.contenido.prompt, segundos: DURACION_VIDEO_SEGUNDOS });
+        tareasCreadas.push(tareaId);
+        await db.query("update videos set estado = 'procesando', tarea_id = $2, actualizado_en = now() where id = $1", [id, tareaId]);
+      } else {
+        // Video de 20 s: 2 clips, cada uno con su propio prompt, guion y gancho.
+        const planes = [];
+        for (let n = 1; n <= pedido.forma.clips; n++) {
+          const plan = await generarPlanVideo(ia, { ...base, parte: { numero: n, anterior: planes.at(-1) ?? null } });
+          planes.push(plan.contenido);
+        }
+        const guion = unirGuiones(planes, DURACION_VIDEO_SEGUNDOS);
+        await db.query('update videos set prompt = $2, guion = $3::jsonb, actualizado_en = now() where id = $1', [id, guion.promptTodo, JSON.stringify(guion.guion)]);
+        const clips = [];
+        for (const plan of planes) {
+          const { tareaId } = await runway.crearVideo({ imagen: foto, prompt: plan.prompt, segundos: DURACION_VIDEO_SEGUNDOS });
+          tareasCreadas.push(tareaId);
+          clips.push({ tareaId, prompt: plan.prompt, estado: 'procesando', url: null, urlObtenidaEn: null });
+        }
+        await db.query("update videos set estado = 'procesando', tarea_id = $2, clips = $3::jsonb, actualizado_en = now() where id = $1", [id, clips[0].tareaId, JSON.stringify(clips)]);
+      }
     } catch (err) {
       console.error(`[video] crear falló: ${err.codigo ?? err.name}${err.detalle ? ` — ${err.detalle}` : ''}`);
+      // Si un clip ya se había pedido y el otro falló, se cancela el que quedó (no se cobra a ella).
+      for (const t of tareasCreadas) runway.cancelarVideo(t).catch(() => {});
       await anular(db, { id }, err.message ?? 'falló');
       if (err instanceof ErrorRunway) {
         const deLaFoto = err.codigo === 'RUNWAY_PETICION' || (err.codigo === 'RUNWAY_FOTO' && !err.reintentable);
@@ -122,6 +156,30 @@ export async function crearVideo({ db, ia, runway, reloj, usuariaId, productoId,
     const fila = (await db.query('select * from videos where id = $1', [id])).rows[0];
     return videoPublico(fila);
   });
+}
+
+/**
+ * El guion de un video de 2 clips, en uno solo: los tiempos del clip 2 se corren 10 s
+ * ("0-4 s" pasa a "10-14 s"). Guarda también cada parte con su gancho y su prompt.
+ */
+export function unirGuiones(planes, segundosClip) {
+  const correr = (tiempo, n) => {
+    if (n === 0) return tiempo;
+    const m = /^\s*(\d+(?:[.,]\d+)?)\s*[-–]\s*(\d+(?:[.,]\d+)?)\s*s\s*$/.exec(tiempo);
+    if (!m) return `${segundosClip * n} s + ${tiempo}`;
+    const num = (x) => Number(x.replace(',', '.')) + segundosClip * n;
+    return `${num(m[1])}-${num(m[2])} s`;
+  };
+  return {
+    promptTodo: planes.map((p, n) => `Clip ${n + 1} (${segundosClip * n}-${segundosClip * (n + 1)} s): ${p.prompt}`).join('\n\n'),
+    guion: {
+      titulo: planes[0].titulo,
+      conCamara: planes.flatMap((p, n) => p.conCamara.map((x) => ({ ...x, tiempo: correr(x.tiempo, n) }))),
+      sinCamara: planes.flatMap((p, n) => p.sinCamara.map((x) => ({ ...x, tiempo: correr(x.tiempo, n) }))),
+      textoEnPantalla: planes[0].textoEnPantalla || planes.find((p) => p.textoEnPantalla)?.textoEnPantalla || '',
+      partes: planes.map((p, n) => ({ numero: n + 1, titulo: p.titulo, gancho: p.gancho ?? '', textoEnPantalla: p.textoEnPantalla ?? '' })),
+    },
+  };
 }
 
 // ── Revisor en segundo plano ───────────────────────────────────────────────────
@@ -139,6 +197,10 @@ export async function revisarVideos({ db, runway, reloj = () => new Date() }) {
     if (v.estado === 'preparando') {
       // Quedó a medias (por ejemplo, el servidor se reinició mientras se creaba).
       if (minutos > PREPARANDO_MAXIMO_MIN) await anular(db, v, 'No se pudo terminar de pedir el video.');
+      continue;
+    }
+    if (Array.isArray(v.clips) && v.clips.length) {
+      await revisarClips({ db, runway, v, ahora, minutos });
       continue;
     }
     let r;
@@ -162,6 +224,42 @@ export async function revisarVideos({ db, runway, reloj = () => new Date() }) {
       runway.cancelarVideo(v.tarea_id).catch(() => {});
       await anular(db, v, 'El video tardó demasiado.');
     }
+  }
+}
+
+/** Un video de varios clips queda listo cuando TODOS sus clips están listos; si uno falla, se anula. */
+async function revisarClips({ db, runway, v, ahora, minutos }) {
+  const clips = v.clips.map((c) => ({ ...c }));
+  let fallo = null;
+  for (const c of clips) {
+    if (c.estado === 'listo') continue;
+    let r;
+    try {
+      r = await runway.consultarVideo(c.tareaId);
+    } catch (err) {
+      console.error(`[video] consultar ${v.id} (clip ${c.tareaId}) falló: ${err.codigo ?? err.name}${err.detalle ? ` — ${err.detalle}` : ''}`);
+      continue;
+    }
+    if (r.estado === 'listo') Object.assign(c, { estado: 'listo', url: r.url, urlObtenidaEn: new Date(ahora).toISOString() });
+    else if (r.estado === 'fallido') {
+      console.error(`[video] Runway falló ${v.id} (clip ${c.tareaId}): ${r.codigo ?? ''} ${r.falla ?? ''}`);
+      fallo = 'Runway no pudo crear este video con la foto del producto.';
+      break;
+    }
+  }
+  const pendientes = clips.filter((c) => c.estado !== 'listo');
+  if (fallo || (pendientes.length && minutos > ESPERA_MAXIMA_MIN)) {
+    for (const c of pendientes) runway.cancelarVideo(c.tareaId).catch(() => {});
+    await anular(db, v, fallo ?? 'El video tardó demasiado.');
+    return;
+  }
+  if (!pendientes.length) {
+    await db.query(
+      "update videos set estado = 'listo', clips = $2::jsonb, url_obtenida_en = $3, actualizado_en = now() where id = $1 and estado = 'procesando'",
+      [v.id, JSON.stringify(clips), new Date(ahora)],
+    );
+  } else {
+    await db.query("update videos set clips = $2::jsonb where id = $1 and estado = 'procesando'", [v.id, JSON.stringify(clips)]);
   }
 }
 
@@ -207,6 +305,102 @@ export async function enlaceVideo({ db, runway, reloj, usuariaId, videoId, forza
   }
 }
 
+// ── Videos de 2 clips: se unen al verlos o descargarlos ─────────────────────────
+//
+// Runway da un enlace por clip. Para que ella vea y descargue UN solo video, el servidor baja
+// los clips y los une con ffmpeg. El video unido queda en una carpeta temporal 15 minutos (para
+// que el teléfono no tenga que esperar a que se una cada vez que lo reproduce) y luego se borra.
+
+const CARPETA_UNIDOS = path.join(os.tmpdir(), 'vendiva-videos-unidos');
+const UNIDO_VIVE_MIN = 15;
+const uniendo = new Map(); // clave -> promesa (dos pedidos a la vez unen una sola vez)
+
+async function borrarUnidosViejos(ahora) {
+  let nombres = [];
+  try {
+    nombres = await fs.readdir(CARPETA_UNIDOS);
+  } catch {
+    return;
+  }
+  for (const n of nombres) {
+    const ruta = path.join(CARPETA_UNIDOS, n);
+    try {
+      const { mtimeMs } = await fs.stat(ruta);
+      if (ahora - mtimeMs > UNIDO_VIVE_MIN * 60000 && !uniendo.has(n.replace(/\.mp4$/, ''))) await fs.rm(ruta, { force: true });
+    } catch {
+      // ya no está
+    }
+  }
+}
+
+/** Baja un clip; con `forzar` (o si el enlace es viejo) pide antes un enlace nuevo a Runway. */
+async function bajarClip({ runway, reloj, c, forzar }) {
+  try {
+    const horas = c.urlObtenidaEn ? (reloj().getTime() - new Date(c.urlObtenidaEn).getTime()) / 3600000 : Infinity;
+    if (forzar || horas >= RENOVAR_ENLACE_HORAS || !c.url) {
+      const r = await runway.consultarVideo(c.tareaId);
+      if (r.estado !== 'listo') return null;
+      Object.assign(c, { url: r.url, urlObtenidaEn: reloj().toISOString(), cambio: true });
+    }
+    const r = await runway.bajarArchivo(c.url);
+    const largo = Number(r.headers.get('content-length'));
+    if (r.ok && r.body && !(largo > MAXIMO_BYTES)) return r;
+    r.body?.cancel?.().catch?.(() => {});
+  } catch {
+    // sin conexión o enlace vencido
+  }
+  return null;
+}
+
+/**
+ * El archivo del video ya unido (solo videos de varios clips). null si el video es de 1 clip.
+ * Devuelve { ruta, tamano }.
+ */
+export async function archivoUnido({ db, runway, reloj, usuariaId, videoId }) {
+  const v = (await db.query("select * from videos where id = $1 and usuaria_id = $2 and estado = 'listo'", [videoId, usuariaId])).rows[0];
+  if (!v) throw noEncontrado('Ese video');
+  if (!Array.isArray(v.clips) || !v.clips.length) return null;
+
+  const clave = `${v.id}-${crypto.createHash('sha1').update(v.clips.map((c) => c.tareaId).join(',')).digest('hex').slice(0, 12)}`;
+  const ruta = path.join(CARPETA_UNIDOS, `${clave}.mp4`);
+  await fs.mkdir(CARPETA_UNIDOS, { recursive: true });
+  await borrarUnidosViejos(Date.now());
+  try {
+    const { size, mtimeMs } = await fs.stat(ruta);
+    if (Date.now() - mtimeMs < UNIDO_VIVE_MIN * 60000) return { ruta, tamano: size };
+  } catch {
+    // todavía no está unido
+  }
+  if (uniendo.has(clave)) return uniendo.get(clave);
+
+  const trabajo = (async () => {
+    const carpeta = await fs.mkdtemp(path.join(os.tmpdir(), 'vendiva-clips-'));
+    try {
+      const clips = v.clips.map((c) => ({ ...c }));
+      const rutas = [];
+      for (const [i, c] of clips.entries()) {
+        const archivo = (await bajarClip({ runway, reloj, c, forzar: false })) ?? (await bajarClip({ runway, reloj, c, forzar: true }));
+        if (!archivo) throw videoVencido();
+        const r = path.join(carpeta, `clip-${i + 1}.mp4`);
+        await pipeline(Readable.fromWeb(archivo.body), createWriteStream(r));
+        rutas.push(r);
+      }
+      if (clips.some((c) => c.cambio)) {
+        await db.query('update videos set clips = $2::jsonb, actualizado_en = now() where id = $1', [v.id, JSON.stringify(clips.map(({ cambio, ...c }) => c))]);
+      }
+      const salida = path.join(carpeta, 'unido.mp4');
+      await unirClips(rutas, salida);
+      await fs.copyFile(salida, ruta);
+      return { ruta, tamano: (await fs.stat(ruta)).size };
+    } finally {
+      await fs.rm(carpeta, { recursive: true, force: true }).catch(() => {});
+      uniendo.delete(clave);
+    }
+  })();
+  uniendo.set(clave, trabajo);
+  return trabajo;
+}
+
 // ── Descargar ──────────────────────────────────────────────────────────────────
 
 const MAXIMO_BYTES = 200 * 1024 * 1024;
@@ -227,11 +421,18 @@ const sinAcentos = (t) =>
 export async function abrirDescarga({ db, runway, reloj, usuariaId, videoId }) {
   const fila = (
     await db.query(
-      "select v.tipo, v.indice, p.nombre from videos v join productos p on p.id = v.producto_id where v.id = $1 and v.usuaria_id = $2 and v.estado = 'listo'",
+      "select v.tipo, v.indice, v.clips, p.nombre from videos v join productos p on p.id = v.producto_id where v.id = $1 and v.usuaria_id = $2 and v.estado = 'listo'",
       [videoId, usuariaId],
     )
   ).rows[0];
   if (!fila) throw noEncontrado('Ese video');
+  const tipoArchivo = fila.tipo === 'corto' ? 'video-corto' : 'video-desde-foto';
+  const nombreArchivo = `vendiva-${sinAcentos(fila.nombre) || 'producto'}-${tipoArchivo}-${fila.indice}.mp4`;
+
+  // Video de 2 clips: se entrega ya unido, como un solo archivo.
+  if (Array.isArray(fila.clips) && fila.clips.length) {
+    return { archivo: null, unido: await archivoUnido({ db, runway, reloj, usuariaId, videoId }), nombreArchivo };
+  }
 
   const intentar = async (url) => {
     try {
@@ -249,11 +450,7 @@ export async function abrirDescarga({ db, runway, reloj, usuariaId, videoId }) {
   if (!archivo) archivo = await intentar(await enlaceVideo({ db, runway, reloj, usuariaId, videoId, forzar: true }));
   if (!archivo) throw videoVencido();
 
-  const tipo = fila.tipo === 'corto' ? 'video-corto' : 'video-desde-foto';
-  return {
-    archivo,
-    nombreArchivo: `vendiva-${sinAcentos(fila.nombre) || 'producto'}-${tipo}-${fila.indice}.mp4`,
-  };
+  return { archivo, unido: null, nombreArchivo };
 }
 
 /** Ya lo descargó completo: deja de mostrarse la advertencia. */

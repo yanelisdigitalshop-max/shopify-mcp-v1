@@ -2,7 +2,7 @@
 // El servidor es la fuente de verdad: cada cambio devuelve este mismo objeto.
 
 import crypto from 'node:crypto';
-import { DURACION_VIDEO_SEGUNDOS, LIMITES_GRATIS, MOTOR_VIDEO, PLANES, esPlanDePago, nivelPara, objetivoDisponible, planFrenaEnCero } from '../../shared/datos.js';
+import { DURACION_VIDEO_GRATIS_SEGUNDOS, LIMITES_GRATIS, MOTOR_VIDEO, PLANES, esPlanDePago, nivelPara, objetivoDisponible, planFrenaEnCero } from '../../shared/datos.js';
 import { sinSesion } from '../errores.js';
 import { pagoVozIA, renovarSiToca, proximaRenovacion, semanaDe } from './creditos.js';
 import { agendaDe } from './publicaciones.js';
@@ -39,7 +39,11 @@ export function videoPublico(v, voz = null) {
     gratis: v.gratis,
     creditosCobrados: v.creditos_cobrados,
     titulo: v.guion?.titulo ?? null,
-    guion: v.guion ? { conCamara: v.guion.conCamara, sinCamara: v.guion.sinCamara, textoEnPantalla: v.guion.textoEnPantalla } : null,
+    guion: v.guion
+      ? { conCamara: v.guion.conCamara, sinCamara: v.guion.sinCamara, textoEnPantalla: v.guion.textoEnPantalla, partes: v.guion.partes ?? null }
+      : null,
+    // Los videos de 20 s del plan Gratis se hacen con 2 clips de Runway unidos en uno.
+    clips: Array.isArray(v.clips) && v.clips.length ? v.clips.length : 1,
     prompt: v.prompt,
     falla: v.estado === 'fallido' ? v.falla : null,
     // La voz del video (los de Runway salen sin sonido): la de ella o la de IA.
@@ -208,8 +212,8 @@ export async function construirEstado(db, usuariaId, ahora = new Date()) {
         },
         // Plan Gratis: 1 video corto de 10 segundos al mes, sin créditos.
         videoGratis: planFrenaEnCero(usuaria.plan)
-          ? { incluido: true, disponible: !usuaria.video_gratis_usado, segundos: DURACION_VIDEO_SEGUNDOS }
-          : { incluido: false, disponible: false, segundos: DURACION_VIDEO_SEGUNDOS },
+          ? { incluido: true, disponible: !usuaria.video_gratis_usado, segundos: DURACION_VIDEO_GRATIS_SEGUNDOS }
+          : { incluido: false, disponible: false, segundos: DURACION_VIDEO_GRATIS_SEGUNDOS },
         // Voz de IA: cuánto cuesta, con qué se paga la próxima y cuántas lleva este mes (Gratis: 3).
         vozIA: pagoVozIA(usuaria),
         periodo: usuaria.periodo_creditos,

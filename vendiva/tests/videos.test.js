@@ -7,6 +7,7 @@ import { ErrorRunway } from '../server/fuentes/runway.js';
 import { crearFastmossFalso } from './fastmoss-falso.js';
 import { revisarVideos } from '../server/servicios/videos.js';
 import { ErrorIA } from '../server/ia/claude.js';
+import { revisarMp4, videoSinSonido } from './medios.js';
 
 let s;
 let ia;
@@ -25,7 +26,7 @@ beforeEach(() => {
   rw.llamadas.length = 0;
   iaRespuesta = null;
   rw.fotos.length = 0;
-  Object.assign(rw.control, { lista: true, fallarFoto: null, fallarCrear: null, resultado: 'listo', demoraMs: 0 });
+  Object.assign(rw.control, { lista: true, fallarFoto: null, fallarCrear: null, fallarCrearEn: null, archivo: null, resultado: 'listo', demoraMs: 0 });
 });
 
 /** Cuenta con un producto guardado desde el buscador (trae la foto de FastMoss). */
@@ -49,10 +50,10 @@ test('el producto guardado desde el buscador trae su foto (la de FastMoss)', asy
   assert.equal(p.imagen, 'https://s.500fd.com/tt_product/foto0.jpeg');
 });
 
-test('Gratis: el video gratis de 10 s, con aviso confirmado; no gasta créditos', async () => {
+test('Gratis: el video gratis es de 20 s (2 clips de 10 s), con aviso confirmado; no gasta créditos', async () => {
   const { c, usuariaId, productoId } = await conProducto();
   let e = await estado(c);
-  assert.deepEqual(e.creditos.videoGratis, { incluido: true, disponible: true, segundos: 10 });
+  assert.deepEqual(e.creditos.videoGratis, { incluido: true, disponible: true, segundos: 20 });
   assert.equal(e.creditos.video.total, 0);
 
   // Sin confirmar no se crea (aunque sea gratis).
@@ -61,35 +62,128 @@ test('Gratis: el video gratis de 10 s, con aviso confirmado; no gasta créditos'
   assert.deepEqual(sin.json.error.datos, { costo: 0, gratis: true });
   assert.equal(rw.llamadas.length, 0);
 
+  const llamadasIA = ia.llamadas.length;
   const r = await crear(c, productoId, { tipo: 'corto', indice: 1, costoAceptado: 0 });
   assert.equal(r.estado, 201, JSON.stringify(r.json));
   assert.equal(r.json.video.gratis, true);
   assert.equal(r.json.video.estado, 'procesando');
-  assert.equal(r.json.video.duracion, 10);
+  assert.equal(r.json.video.duracion, 20);
+  assert.equal(r.json.video.clips, 2);
   assert.equal(r.json.video.motor, 'Runway');
   assert.equal(r.json.estado.creditos.total, 30, 'los 30 de texto intactos');
   assert.equal(r.json.estado.creditos.videoGratis.disponible, false);
   assert.deepEqual(await movimientos(usuariaId), [], 'ningún crédito se movió');
 
-  // Una sola llamada a Runway, desde la foto, vertical, 10 s. La foto de FastMoss se baja y va
-  // como data URI (Runway no acepta el enlace de FastMoss tal cual).
-  const [l] = rw.llamadas;
-  assert.deepEqual(rw.fotos, ['https://s.500fd.com/tt_product/foto0.jpeg'], 'se bajó la foto del producto');
-  assert.deepEqual([l.tipo, l.segundos], ['crear', 10]);
-  assert.equal(l.imagen, `data:image/jpeg;base64,${Buffer.from('foto de https://s.500fd.com/tt_product/foto0.jpeg').toString('base64')}`);
-  assert.ok(!l.imagen.startsWith('https://'), 'a Runway no le llega el enlace de FastMoss');
-  assert.match(l.prompt, /No faces/);
-  assert.equal(rw.llamadas.length, 1);
+  // Dos clips de 10 s en Runway, desde la foto (bajada una vez y mandada como data URI).
+  const crearLl = rw.llamadas.filter((l) => l.tipo === 'crear');
+  assert.equal(crearLl.length, 2);
+  assert.deepEqual(rw.fotos, ['https://s.500fd.com/tt_product/foto0.jpeg'], 'la foto se baja una sola vez');
+  for (const l of crearLl) {
+    assert.equal(l.segundos, 10);
+    assert.equal(l.imagen, `data:image/jpeg;base64,${Buffer.from('foto de https://s.500fd.com/tt_product/foto0.jpeg').toString('base64')}`);
+    assert.match(l.prompt, /No faces/);
+  }
 
-  // Claude recibió las reglas: sin avatar, sin caras, la foto manda.
-  const pedido = ia.llamadas.at(-1).pedido;
-  assert.match(pedido, /Nada de caras ni personas hablando, nada de avatar/);
-  assert.match(pedido, /video vertical de 10 segundos/);
+  // Claude escribió un plan por clip: cada uno con su papel, su prompt, su guion y su gancho.
+  const pedidos = ia.llamadas.slice(llamadasIA).map((x) => x.pedido);
+  assert.equal(pedidos.length, 2);
+  assert.match(pedidos[0], /Este video de 20 segundos se hace con 2 clips de 10 segundos/);
+  assert.match(pedidos[0], /Es el CLIP 1 de 2 \(segundos 0 a 10 del video\)/);
+  assert.match(pedidos[1], /Es el CLIP 2 de 2 \(segundos 10 a 20 del video\)/);
+  assert.match(pedidos[1], /Así es el clip 1/, 'el clip 2 conoce al clip 1 para seguir la historia');
+  for (const p of pedidos) {
+    assert.match(p, /Nada de caras ni personas hablando, nada de avatar/);
+    assert.match(p, /"gancho"/);
+  }
+
+  // Un solo guion de 20 s: los tiempos del clip 2 van de 10 a 20 s; un gancho por parte.
+  const fila = (await s.db.query('select guion, clips, prompt from videos where id = $1', [r.json.video.id])).rows[0];
+  assert.deepEqual(fila.guion.sinCamara.map((x) => x.tiempo), ['0-5 s', '5-10 s', '10-15 s', '15-20 s']);
+  assert.deepEqual(fila.guion.partes.map((x) => [x.numero, x.gancho]), [[1, '¿Sigues usando la plancha?'], [2, '¿Sigues usando la plancha?']]);
+  assert.equal(fila.clips.length, 2);
+  assert.match(fila.prompt, /^Clip 1 \(0-10 s\): .*\n\nClip 2 \(10-20 s\): /s);
+});
+
+test('Gratis: el video de 20 s queda listo cuando terminan los 2 clips, y se ve y se descarga como UNO solo', async () => {
+  const { c, productoId } = await conProducto();
+  const r = await crear(c, productoId, { tipo: 'corto', indice: 1, costoAceptado: 0 });
+  const { clips } = (await s.db.query('select clips from videos where id = $1', [r.json.video.id])).rows[0];
+
+  rw.terminar(clips[0].tareaId, 'listo');
+  await revisarVideos({ db: s.db, runway: rw });
+  assert.equal((await estado(c)).videos[productoId].corto[0].estado, 'procesando', 'falta el clip 2');
+
+  rw.terminar(clips[1].tareaId, 'listo');
+  await revisarVideos({ db: s.db, runway: rw });
+  const v = (await estado(c)).videos[productoId].corto[0];
+  assert.equal(v.estado, 'listo');
+  assert.equal(v.duracion, 20);
+  assert.equal(v.clips, 2);
+  assert.deepEqual(v.guion.partes.map((x) => x.numero), [1, 2]);
+
+  // Clips reales de 2 s (en vez de 10, para ir rápido): unidos dan un solo video del doble.
+  rw.control.archivo = videoSinSonido(2);
+  try {
+    const ver = await fetch(`${s.base}/api/videos/${v.id}/ver`, { headers: { cookie: c.cookie }, redirect: 'manual' });
+    assert.equal(ver.status, 200, 'no redirige a Runway: se sirve ya unido');
+    assert.equal(ver.headers.get('content-type'), 'video/mp4');
+    const visto = revisarMp4(Buffer.from(await ver.arrayBuffer()));
+    assert.deepEqual(visto.tiposDeStream, ['video']);
+    assert.ok(Math.abs(visto.duracion - 4) < 0.3, `un solo video con los 2 clips: ${visto.duracion} s`);
+
+    // Se puede adelantar (pedidos por partes).
+    const parte = await fetch(`${s.base}/api/videos/${v.id}/ver`, { headers: { cookie: c.cookie, range: 'bytes=0-99' } });
+    assert.equal(parte.status, 206);
+
+    const d = await fetch(`${s.base}/api/videos/${v.id}/descargar`, { headers: { cookie: c.cookie } });
+    assert.equal(d.status, 200);
+    assert.match(d.headers.get('content-disposition'), /-video-corto-1\.mp4"$/);
+    const bajado = revisarMp4(Buffer.from(await d.arrayBuffer()));
+    assert.ok(Math.abs(bajado.duracion - 4) < 0.3, `descarga de un solo archivo: ${bajado.duracion} s`);
+  } finally {
+    rw.control.archivo = null;
+  }
+});
+
+test('Gratis: si uno de los 2 clips falla, se cancela el otro y el video gratis vuelve', async () => {
+  const { c, productoId } = await conProducto();
+  const r = await crear(c, productoId, { tipo: 'corto', indice: 1, costoAceptado: 0 });
+  const { clips } = (await s.db.query('select clips from videos where id = $1', [r.json.video.id])).rows[0];
+  rw.llamadas.length = 0;
+  rw.terminar(clips[0].tareaId, 'fallido');
+  await revisarVideos({ db: s.db, runway: rw });
+  const e = await estado(c);
+  assert.equal(e.videos[productoId].corto[0].estado, 'fallido');
+  assert.equal(e.creditos.videoGratis.disponible, true);
+  assert.ok(rw.llamadas.some((l) => l.tipo === 'cancelar' && l.id === clips[1].tareaId), 'se canceló el clip 2');
+});
+
+test('Gratis: si Runway acepta el clip 1 y falla al pedir el clip 2, se cancela el 1 y no se cobra', async () => {
+  const { c, usuariaId, productoId } = await conProducto();
+  await s.db.query('update usuarias set video_gratis_usado = true, creditos_paquete = 40 where id = $1', [usuariaId]);
+  rw.control.fallarCrear = errorRunwayOcupado();
+  rw.control.fallarCrearEn = 2;
+  try {
+    const r = await crear(c, productoId, { tipo: 'corto', indice: 1, costoAceptado: 40 });
+    assert.equal(r.estado, 503);
+    assert.match(r.json.error.mensaje, /No se gastó ningún crédito/);
+  } finally {
+    rw.control.fallarCrearEn = null;
+  }
+  const primera = rw.llamadas.find((l) => l.tipo === 'crear');
+  assert.ok(primera);
+  assert.ok(rw.llamadas.some((l) => l.tipo === 'cancelar'), 'se canceló el clip que sí se pidió');
+  const e = await estado(c);
+  assert.equal(e.creditos.video.total, 40, 'se devolvieron los 40');
+  assert.equal(e.videos[productoId].corto[0].estado, 'fallido');
 });
 
 test('el video se termina en segundo plano: ella puede salir y lo encuentra listo', async () => {
-  const { c, productoId } = await conProducto();
-  const r = await crear(c, productoId, { tipo: 'corto', indice: 1, costoAceptado: 0 });
+  // Plan de pago: video de 10 s, 1 clip.
+  const { c, productoId } = await conProducto({ plan: 'esencial' });
+  const r = await crear(c, productoId, { tipo: 'corto', indice: 1, costoAceptado: 20 });
+  assert.equal(r.json.video.duracion, 10);
+  assert.equal(r.json.video.clips, 1);
   const tarea = [...rw.tareas.keys()].at(-1);
 
   await revisarVideos({ db: s.db, runway: rw });
@@ -113,8 +207,8 @@ test('el video se termina en segundo plano: ella puede salir y lo encuentra list
 test('el enlace vence en 24 a 48 h: al verlo después de 20 h se pide uno nuevo a Runway', async () => {
   s.ponerFecha(new Date('2026-11-25T15:00:00Z'));
   try {
-    const { c, productoId } = await conProducto();
-    await crear(c, productoId, { tipo: 'corto', indice: 1, costoAceptado: 0 });
+    const { c, productoId } = await conProducto({ plan: 'esencial' });
+    await crear(c, productoId, { tipo: 'corto', indice: 1, costoAceptado: 20 });
     const tarea = [...rw.tareas.keys()].at(-1);
     rw.terminar(tarea);
     await revisarVideos({ db: s.db, runway: rw, reloj: () => new Date('2026-11-25T15:02:00Z') });
@@ -141,10 +235,11 @@ test('Gratis: después del video gratis, crear videos gasta créditos de video; 
 
   rw.llamadas.length = 0;
   const otraGratis = await crear(c, productoId, { tipo: 'corto', indice: 2, costoAceptado: 0 });
-  assert.equal(otraGratis.estado, 409, 'el gratis ya se usó: ahora cuesta 20');
-  assert.deepEqual(otraGratis.json.error.datos, { costo: 20, gratis: false });
+  assert.equal(otraGratis.estado, 409, 'el gratis ya se usó: ahora cuesta 40 (20 s, el doble que uno de 10 s)');
+  assert.deepEqual(otraGratis.json.error.datos, { costo: 40, gratis: false });
+  assert.equal((await crear(c, productoId, { tipo: 'corto', indice: 2, costoAceptado: 20 })).estado, 409, 'el precio de 10 s ya no vale en Gratis');
 
-  const sinCreditos = await crear(c, productoId, { tipo: 'corto', indice: 2, costoAceptado: 20 });
+  const sinCreditos = await crear(c, productoId, { tipo: 'corto', indice: 2, costoAceptado: 40 });
   assert.equal(sinCreditos.estado, 402);
   assert.equal(sinCreditos.json.error.codigo, 'CREDITOS_INSUFICIENTES');
   assert.match(sinCreditos.json.error.mensaje, /No te alcanzan los créditos de video/);
@@ -152,12 +247,21 @@ test('Gratis: después del video gratis, crear videos gasta créditos de video; 
   assert.equal((await estado(c)).creditos.total, 30, 'los créditos de texto no pagan video');
 
   // Con un paquete (de video) sí.
-  await s.db.query('update usuarias set creditos_paquete = 25 where id = $1', [usuariaId]);
-  const conPaquete = await crear(c, productoId, { tipo: 'corto', indice: 2, costoAceptado: 20 });
+  await s.db.query('update usuarias set creditos_paquete = 45 where id = $1', [usuariaId]);
+  const conPaquete = await crear(c, productoId, { tipo: 'corto', indice: 2, costoAceptado: 40 });
   assert.equal(conPaquete.estado, 201);
+  assert.equal(conPaquete.json.video.duracion, 20);
+  assert.equal(conPaquete.json.video.clips, 2);
   assert.equal(conPaquete.json.estado.creditos.video.total, 5);
   assert.equal(conPaquete.json.estado.creditos.total, 30);
-  assert.deepEqual(await movimientos(usuariaId), [{ bolsa: 'paquete', cantidad: -20, motivo: 'video_corto' }]);
+  assert.deepEqual(await movimientos(usuariaId), [{ bolsa: 'paquete', cantidad: -40, motivo: 'video_corto' }]);
+
+  // El video desde la foto sigue siendo de 10 s (1 clip) y 20 créditos, también en Gratis.
+  await s.db.query('update usuarias set creditos_paquete = 20 where id = $1', [usuariaId]);
+  const foto = await crear(c, productoId, { tipo: 'desde_foto', indice: 1, costoAceptado: 20 });
+  assert.equal(foto.estado, 201);
+  assert.equal(foto.json.video.duracion, 10);
+  assert.equal(foto.json.video.clips, 1);
 });
 
 test('el video gratis es solo uno al mes y solo video corto; vuelve el día 1', async () => {
@@ -337,8 +441,9 @@ test('3 GIFs: 9 créditos de TEXTO, con aviso confirmado', async () => {
 
 /** Un video gratis ya listo; devuelve su id y su tarea en Runway. */
 async function videoListo() {
-  const { c, usuariaId, productoId } = await conProducto();
-  await crear(c, productoId, { tipo: 'corto', indice: 1, costoAceptado: 0 });
+  // Video de 10 s (1 clip): plan de pago. El de 20 s (2 clips) tiene su propia prueba de descarga.
+  const { c, usuariaId, productoId } = await conProducto({ plan: 'esencial' });
+  await crear(c, productoId, { tipo: 'corto', indice: 1, costoAceptado: 20 });
   const tarea = (await s.db.query('select tarea_id from videos where usuaria_id = $1', [usuariaId])).rows[0].tarea_id;
   rw.terminar(tarea, 'listo');
   await revisarVideos({ db: s.db, runway: rw });
@@ -364,8 +469,8 @@ test('descargar: el archivo pasa directo al teléfono y solo entonces queda como
     if (!descargado) await new Promise((ok) => setTimeout(ok, 25));
   }
   assert.equal(descargado, true);
-  // No se cobró nada por descargar.
-  assert.deepEqual(await movimientos(usuariaId), []);
+  // No se cobró nada por descargar: solo el video (20 créditos).
+  assert.deepEqual(await movimientos(usuariaId), [{ bolsa: 'video_plan', cantidad: -20, motivo: 'video_corto' }]);
 });
 
 test('descargar con el enlace vencido: pide uno nuevo a Runway y descarga igual', async () => {
@@ -394,4 +499,16 @@ test('descargar: solo sus propios videos y solo con sesión', async () => {
   assert.equal((await bajar(otra, id)).status, 404);
   assert.equal((await fetch(`${s.base}/api/videos/${id}/descargar`)).status, 401);
   assert.equal((await bajar(otra, 'no-es-un-id')).status, 404);
+});
+
+test('unir guiones: corre los tiempos del clip 2; si un tiempo no se entiende, lo marca con +10 s', async () => {
+  const { unirGuiones } = await import('../server/servicios/videos.js');
+  const plan = (tiempos, gancho) => ({
+    titulo: 't', prompt: 'p', textoEnPantalla: '', gancho,
+    conCamara: tiempos.map((tiempo) => ({ tiempo, dices: 'd', haces: 'h' })),
+    sinCamara: tiempos.map((tiempo) => ({ tiempo, seVe: 'v', seEscucha: 'e' })),
+  });
+  const { guion } = unirGuiones([plan(['0-3 s', '3–10 s'], 'Uno'), plan(['0-2,5 s', 'al final'], 'Dos')], 10);
+  assert.deepEqual(guion.sinCamara.map((x) => x.tiempo), ['0-3 s', '3–10 s', '10-12.5 s', '10 s + al final']);
+  assert.deepEqual(guion.partes.map((x) => x.gancho), ['Uno', 'Dos']);
 });

@@ -175,7 +175,7 @@ test('programar un video listo; uno que todavía se está creando, no', async ()
   const temprano = await c.post('/api/publicaciones', { tipo: 'video', videoId, programadaPara: enHoras(2) });
   assert.equal(temprano.json.error.codigo, 'VIDEO_NO_LISTO');
 
-  rw.terminar([...rw.tareas.keys()].at(-1), 'listo');
+  rw.terminarProcesando('listo'); // el video gratis de 20 s son 2 clips
   await revisarVideos({ db: s.db, runway: rw });
   const r = await c.post('/api/publicaciones', { tipo: 'video', videoId, programadaPara: enHoras(2) });
   assert.equal(r.estado, 201, JSON.stringify(r.json));

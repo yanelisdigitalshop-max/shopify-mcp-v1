@@ -66,6 +66,7 @@ export const PLAN_VIDEO = {
     { tiempo: '5-10 s', seVe: 'Tus manos con el cepillo.', seEscucha: 'Así de fácil.' },
   ],
   textoEnPantalla: 'Sin calor',
+  gancho: '¿Sigues usando la plancha?',
 };
 
 export const TEXTOS_REDES = {

@@ -65,14 +65,15 @@ const noSePudo = () =>
  * Mezcla el video (un stream web de Runway) con el audio.
  * Devuelve { ruta, tamano, limpiar } del MP4 listo; hay que llamar a limpiar() al terminar de mandarlo.
  */
-export async function mezclarVozConVideo({ video, audio, mime }) {
+export async function mezclarVozConVideo({ video, rutaVideo = null, audio, mime }) {
   const carpeta = await fs.mkdtemp(path.join(os.tmpdir(), 'vendiva-voz-'));
   const limpiar = () => fs.rm(carpeta, { recursive: true, force: true }).catch(() => {});
   try {
-    const entradaVideo = path.join(carpeta, 'video.mp4');
+    // El video llega como stream de Runway, o ya en un archivo (los de 2 clips ya unidos).
+    const entradaVideo = rutaVideo ?? path.join(carpeta, 'video.mp4');
     const entradaVoz = path.join(carpeta, `voz.${EXTENSIONES[mime] ?? 'bin'}`);
     const salida = path.join(carpeta, 'final.mp4');
-    await pipeline(Readable.fromWeb(video), createWriteStream(entradaVideo));
+    if (!rutaVideo) await pipeline(Readable.fromWeb(video), createWriteStream(entradaVideo));
     await fs.writeFile(entradaVoz, audio);
     await correr([
       '-v', 'error', '-y',
@@ -92,5 +93,29 @@ export async function mezclarVozConVideo({ video, audio, mime }) {
     console.error(`[voz] mezcla falló: ${err.code === 'ENOENT' ? 'ffmpeg no está instalado' : err.message}`);
     await limpiar();
     throw noSePudo();
+  }
+}
+
+/**
+ * Une varios clips de Runway (mismo modelo, mismo tamaño) en un solo MP4, uno detrás del otro.
+ * Primero sin volver a procesar la imagen (rápido); si no se puede, la procesa de nuevo.
+ */
+export async function unirClips(rutas, salida) {
+  const lista = `${salida}.lista.txt`;
+  await fs.writeFile(lista, rutas.map((r) => `file '${r.replace(/'/g, "'\\''")}'`).join('\n'));
+  try {
+    await correr(['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', lista, '-c', 'copy', '-movflags', '+faststart', salida]);
+  } catch (err) {
+    console.error(`[video] unir sin procesar falló, se procesa de nuevo: ${err.message.slice(0, 200)}`);
+    const entradas = rutas.flatMap((r) => ['-i', r]);
+    const filtro = `${rutas.map((_, i) => `[${i}:v]`).join('')}concat=n=${rutas.length}:v=1:a=0[v]`;
+    try {
+      await correr(['-v', 'error', '-y', ...entradas, '-filter_complex', filtro, '-map', '[v]', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast', '-movflags', '+faststart', salida]);
+    } catch (err2) {
+      console.error(`[video] unir clips falló: ${err2.code === 'ENOENT' ? 'ffmpeg no está instalado' : err2.message}`);
+      throw new ErrorApp(503, 'UNIR_FALLO', 'No pudimos preparar tu video. Intenta de nuevo en un momento; tu video sigue guardado.');
+    }
+  } finally {
+    await fs.rm(lista, { force: true });
   }
 }

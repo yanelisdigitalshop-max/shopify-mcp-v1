@@ -20,7 +20,7 @@ function fechaLarga(iso) {
 const FORMATOS = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'];
 
 /** Hoja para grabar su voz leyendo el guion. */
-function HojaGrabar({ abierta, alCerrar, lineas, guardar }) {
+function HojaGrabar({ abierta, alCerrar, lineas, guardar, maxSegundos = VOZ_REAL_MAX_SEGUNDOS }) {
   const [fase, setFase] = useState('lista'); // lista | pidiendo | grabando | revisar
   const [segundos, setSegundos] = useState(0);
   const [problema, setProblema] = useState(null);
@@ -99,7 +99,7 @@ function HojaGrabar({ abierta, alCerrar, lineas, guardar }) {
     reloj.current = setInterval(() => {
       const s = (Date.now() - inicio) / 1000;
       setSegundos(s);
-      if (s >= VOZ_REAL_MAX_SEGUNDOS) detener();
+      if (s >= maxSegundos) detener();
     }, 200);
   };
 
@@ -114,7 +114,7 @@ function HojaGrabar({ abierta, alCerrar, lineas, guardar }) {
   return (
     <Hoja abierta={abierta} alCerrar={() => !guardando && alCerrar()} titulo="Graba tu voz">
       <p className="text-base leading-snug text-stone-600">
-        Lee esto con calma, como si se lo contaras a una amiga. Tienes hasta {VOZ_REAL_MAX_SEGUNDOS} segundos, lo que dura el video.
+        Lee esto con calma, como si se lo contaras a una amiga. Tienes hasta {maxSegundos} segundos, lo que dura el video.
       </p>
       <ol className="mt-3 space-y-2 rounded-2xl bg-white p-4 ring-1 ring-stone-900/5">
         {lineas.map((l, i) => (
@@ -128,10 +128,10 @@ function HojaGrabar({ abierta, alCerrar, lineas, guardar }) {
         <div className="mt-4" role="status">
           <p className="flex items-center gap-2 text-lg font-semibold text-red-700">
             <span className="h-3 w-3 animate-pulse rounded-full bg-red-600" aria-hidden="true" />
-            Grabando… {Math.floor(segundos)} de {VOZ_REAL_MAX_SEGUNDOS} segundos
+            Grabando… {Math.floor(segundos)} de {maxSegundos} segundos
           </p>
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-stone-200" aria-hidden="true">
-            <div className="h-full rounded-full bg-red-600 transition-[width] duration-200" style={{ width: `${Math.min(100, (segundos / VOZ_REAL_MAX_SEGUNDOS) * 100)}%` }} />
+            <div className="h-full rounded-full bg-red-600 transition-[width] duration-200" style={{ width: `${Math.min(100, (segundos / maxSegundos) * 100)}%` }} />
           </div>
         </div>
       )}
@@ -274,7 +274,7 @@ export function VozDelVideo({ video, nombre, producto, irA }) {
         </>
       )}
 
-      <HojaGrabar abierta={grabar} alCerrar={() => setGrabar(false)} lineas={lineas} guardar={guardarReal} />
+      <HojaGrabar abierta={grabar} alCerrar={() => setGrabar(false)} lineas={lineas} guardar={guardarReal} maxSegundos={video.duracion ?? VOZ_REAL_MAX_SEGUNDOS} />
 
       <CreditNotice
         abierta={avisoIA}

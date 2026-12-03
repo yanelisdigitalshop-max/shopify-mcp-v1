@@ -39,8 +39,9 @@ async function videoListo({ plan = 'gratis', textoPlan, paquete } = {}) {
   const productoId = (await c.post(`/api/buscador/${b.id}/guardar`, { indice: 0 })).json.productoId;
   const r = await c.post(`/api/productos/${productoId}/videos`, { tipo: 'corto', indice: 1, costoAceptado: plan === 'gratis' ? 0 : 20 });
   assert.equal(r.estado, 201, JSON.stringify(r.json));
-  const tarea = (await s.db.query('select tarea_id from videos where id = $1', [r.json.video.id])).rows[0].tarea_id;
-  rw.terminar(tarea, 'listo');
+  // El video gratis de 20 s son 2 clips; el de pago, 1.
+  const fila = (await s.db.query('select tarea_id, clips from videos where id = $1', [r.json.video.id])).rows[0];
+  for (const t of fila.clips?.length ? fila.clips.map((x) => x.tareaId) : [fila.tarea_id]) rw.terminar(t, 'listo');
   await revisarVideos({ db: s.db, runway: rw });
   if (textoPlan != null) await s.db.query('update usuarias set creditos_plan = $2 where id = $1', [usuariaId, textoPlan]);
   if (paquete != null) await s.db.query('update usuarias set creditos_paquete = $2 where id = $1', [usuariaId, paquete]);
@@ -113,7 +114,8 @@ test('al descargar con voz, el archivo trae el video y la voz juntos (con sonido
   assert.match(r.headers.get('content-disposition'), /-video-corto-1-con-voz\.mp4"$/);
   const final = revisarMp4(Buffer.from(await r.arrayBuffer()));
   assert.deepEqual(final.tiposDeStream.sort(), ['audio', 'video']);
-  assert.ok(Math.abs(final.duracion - 2) < 0.3, `dura lo mismo que el video: ${final.duracion}`);
+  // El video gratis son 2 clips (aquí de 2 s cada uno): la voz va sobre los 2 ya unidos.
+  assert.ok(Math.abs(final.duracion - 4) < 0.3, `dura lo mismo que el video unido: ${final.duracion}`);
   let descargado = false;
   for (let i = 0; i < 20 && !descargado; i++) {
     descargado = (await videoDe(c, productoId)).descargado;
@@ -167,7 +169,8 @@ test('voz de IA en Gratis: sin confirmar el costo no se crea; con «Sí, crear»
   const r = await vozIA(c, videoId, 2);
   assert.equal(r.estado, 201, JSON.stringify(r.json));
   assert.equal(voz.llamadas.length, 1);
-  const narrado = narracionDe(PLAN_VIDEO);
+  // El video gratis es de 20 s: la voz narra las 2 partes (cada clip trae lo suyo).
+  const narrado = narracionDe({ sinCamara: [...PLAN_VIDEO.sinCamara, ...PLAN_VIDEO.sinCamara] });
   assert.equal(voz.llamadas[0].texto, narrado);
   e = r.json.estado;
   assert.equal(e.creditos.total, 28, 'de 30 a 28 créditos de texto');

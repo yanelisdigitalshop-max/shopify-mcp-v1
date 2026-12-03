@@ -186,15 +186,16 @@ Reglas:
 Los videos los hace la API de Runway (`server/fuentes/runway.js`), verificada en el SDK oficial de Runway (github.com/runwayml/sdk-node) el 25 de noviembre de 2026, porque docs.dev.runwayml.com no se pudo abrir desde el entorno de desarrollo:
 
 - **Dirección:** `https://api.dev.runwayml.com`. **Cabeceras:** `Authorization: Bearer <llave>` y `X-Runway-Version: 2024-11-06`.
-- **Crear:** `POST /v1/image_to_video` con `model: gen4_turbo`, `promptImage` (la foto del producto que trae FastMoss/TikTok Shop), `promptText` (lo escribe Claude, en inglés), `ratio: 720:1280` (vertical) y `duration: 10`. **Una llamada por video; nunca se reintenta sola.**
+- **Crear:** `POST /v1/image_to_video` con `model: gen4_turbo`, `promptImage` (la foto del producto que trae FastMoss/TikTok Shop), `promptText` (lo escribe Claude, en inglés), `ratio: 720:1280` (vertical) y `duration: 10`. **Una llamada por clip; nunca se reintenta sola.** La foto se baja y va como data URI (Runway no acepta el enlace de FastMoss tal cual).
 - **Esperar:** `GET /v1/tasks/{id}`. Un revisor en el servidor consulta cada 10 segundos los videos en curso (tardan de 1 a 5 minutos). Ella puede salir de la app y lo encuentra listo.
-- **Precio de Runway:** 5 créditos de Runway por segundo a 0,01 USD = **0,05 USD por segundo; un video de 10 s cuesta 0,50 USD**.
+- **Precio de Runway:** 5 créditos de Runway por segundo a 0,01 USD = **0,05 USD por segundo; un video de 10 s cuesta 0,50 USD y uno de 20 s, 1,00 USD (100 créditos de Runway)**.
 - **El video sale sin sonido.** Con cada video viene un guion en los dos modos (con cámara / sin cámara) para que ella ponga su voz. Sin avatar ni caras.
 - **Solo se guarda el enlace**, no el archivo. Los enlaces de Runway vencen en 24 a 48 horas, así que se guarda también el id de la tarea y `GET /api/videos/:id/ver` pide un enlace nuevo cuando el guardado tiene más de 20 horas. Si Runway ya borró la tarea, se le dice que puede crearlo de nuevo.
 
 Reglas:
 
 - **Por producto:** 3 videos cortos (20 créditos cada uno), 3 videos desde la foto (20 cada uno) y 3 GIFs (9 créditos por los 3).
+- **Plan Gratis: videos cortos de 20 segundos** (decisión de la dueña, 3 dic 2026). El video gratis del mes y los cortos adicionales (pagados con créditos de paquete, **40 créditos de video**, el doble que uno de 10 s) se hacen con **2 clips de 10 s** de Runway Gen-4 Turbo. Claude escribe un plan por clip (su prompt, su guion y su gancho; el clip 2 sigue la historia del clip 1) y la app une los clips con ffmpeg en **un solo video** que ella ve y descarga. Los planes de pago y los videos desde la foto siguen de 10 s y 20 créditos (`videoDelPlan` en `shared/datos.js`). Si un clip falla, se cancela el otro y se devuelve todo (o el video gratis). El video unido queda como mucho 15 minutos en una carpeta temporal del servidor y se borra.
 - **Dos bolsas de créditos.** Texto: guion de en vivo, respuestas, GIFs y guiones extra. Video: solo videos. Gratis: 30 de texto y 1 video corto gratis de 10 segundos al mes (solo en Gratis). Esencial 100 + 100, Crecimiento 300 + 300, Pro 1.000 + 1.000. Los paquetes son créditos de video y no vencen (decisiones de la dueña, 25 nov 2026).
 - **Aviso antes de crear** siempre, con el costo en créditos de video; nada se pide a Runway hasta «Sí, crear». El servidor exige el costo aceptado (`costoAceptado`).
 - **Los videos frenan en cero en todos los planes** (cada uno cuesta dinero real en Runway).

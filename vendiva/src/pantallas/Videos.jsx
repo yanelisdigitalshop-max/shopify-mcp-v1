@@ -10,7 +10,7 @@
 
 import { useRef, useState } from 'react';
 import { CheckCircle2, ChevronDown, Clapperboard, Download, ImageOff, Image as IconoFoto, PlayCircle, Search, TriangleAlert, VolumeX } from 'lucide-react';
-import { DURACION_VIDEO_SEGUNDOS, MOTOR_VIDEO, TIPOS_VIDEO, VIDEOS_POR_TIPO, formatoNumero } from '../../shared/datos.js';
+import { DURACION_VIDEO_SEGUNDOS, MOTOR_VIDEO, TIPOS_VIDEO, VIDEOS_POR_TIPO, formatoNumero, videoDelPlan } from '../../shared/datos.js';
 import { CreditNotice } from '../componentes/CreditNotice.jsx';
 import { BotonCopiar, SelectorModo } from '../componentes/ScriptCard.jsx';
 import { AvisoError, Boton, Hoja, Puntos, Tarjeta } from '../componentes/base.jsx';
@@ -73,6 +73,21 @@ function GuionDelVideo({ video, modo, alCambiarModo }) {
       </button>
       {abierto && (
         <div className="anim-entrar space-y-4 pb-1 pt-2">
+          {video.guion.partes?.some((x) => x.gancho) && (
+            // Video de 20 s: cada clip de 10 s trae su gancho.
+            <div className="space-y-2">
+              {video.guion.partes.map((x) =>
+                x.gancho ? (
+                  <p key={x.numero} className="rounded-2xl bg-amber-100/70 px-4 py-3 text-base leading-snug text-stone-900">
+                    <span className="mr-1.5 text-xs font-bold uppercase tracking-[0.1em] text-amber-900">
+                      Gancho · {(x.numero - 1) * DURACION_VIDEO_SEGUNDOS}-{x.numero * DURACION_VIDEO_SEGUNDOS} s
+                    </span>
+                    {x.gancho}
+                  </p>
+                ) : null,
+              )}
+            </div>
+          )}
           <SelectorModo modo={modo} alCambiar={alCambiarModo} nombre={`Modo del guion de ${video.titulo ?? 'este video'}`} />
           <ol key={modo} className="anim-entrar space-y-3">
             {video.guion[modo].map((p, i) => (
@@ -135,7 +150,7 @@ function GuionDelVideo({ video, modo, alCambiarModo }) {
                 <ChevronDown className={`h-4 w-4 transition-transform ${verPrompt ? 'rotate-180' : ''}`} aria-hidden="true" />
               </button>
               {verPrompt && (
-                <p lang="en" className="anim-entrar mt-1 rounded-2xl bg-stone-50 p-3 text-sm leading-relaxed text-stone-700 ring-1 ring-inset ring-stone-200/70">
+                <p lang="en" className="anim-entrar mt-1 whitespace-pre-line rounded-2xl bg-stone-50 p-3 text-sm leading-relaxed text-stone-700 ring-1 ring-inset ring-stone-200/70">
                   {video.prompt}
                 </p>
               )}
@@ -157,8 +172,9 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
   });
   const { videoGratis, video: saldoVideo, renuevaEl } = datos.creditos;
   const info = TIPOS_VIDEO[tipo];
+  const forma = videoDelPlan(datos.plan.id, tipo); // Gratis, cortos: 20 s (2 clips) y el doble de créditos
   const gratis = tipo === 'corto' && Boolean(videoGratis?.disponible);
-  const costo = gratis ? 0 : info.costo;
+  const costo = gratis ? 0 : forma.costo;
   const nombre = `${info.nombre} ${indice}`;
   const esGratisPlan = Boolean(videoGratis?.incluido);
 
@@ -199,7 +215,7 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
         <div className="mt-3 rounded-2xl bg-orange-50 p-4 ring-1 ring-inset ring-orange-200" role="status">
           <p className="flex items-center gap-2 text-lg font-semibold text-orange-900">
             <Puntos />
-            Creando tu video…
+            {video.clips > 1 ? `Creando tu video de ${video.duracion} segundos…` : 'Creando tu video…'}
           </p>
           <p className="mt-1 text-base leading-snug text-stone-700">
             {MOTOR_VIDEO.nombre} tarda de 1 a 5 minutos. Puedes salir de aquí: cuando esté listo lo encuentras en este mismo lugar.
@@ -336,9 +352,9 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
       <CreditNotice
         abierta={aviso}
         alCerrar={() => setAviso(false)}
-        queSeCrea={`${nombre} (${DURACION_VIDEO_SEGUNDOS} segundos)`}
+        queSeCrea={`${nombre} (${forma.segundos} segundos)`}
         paraQue={producto.nombre}
-        costo={info.costo}
+        costo={forma.costo}
         saldo={{ total: saldoVideo.total, renuevaEl }}
         plan={datos.plan}
         gratis={gratis}
@@ -350,7 +366,7 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
             ? `En el plan Gratis viene 1 video corto gratis al mes. El ${fechaLarga(renuevaEl)} tienes otro. Para hacer más, compra créditos de video o sube de plan.`
             : `Tus créditos de video del plan se renuevan solos el ${fechaLarga(renuevaEl)}.`
         }
-        nota={`Lo hace ${MOTOR_VIDEO.nombre} (${MOTOR_VIDEO.modelo}) desde la foto del producto. Tarda de 1 a 5 minutos y sale sin sonido: con el video te damos el guion para tu voz.${
+        nota={`${forma.clips > 1 ? `Es un video de ${forma.segundos} segundos: ${MOTOR_VIDEO.nombre} hace ${forma.clips} clips de ${DURACION_VIDEO_SEGUNDOS} s, cada uno con su gancho, y la app los une en uno solo. ` : ''}Lo hace ${MOTOR_VIDEO.nombre} (${MOTOR_VIDEO.modelo}) desde la foto del producto. Tarda de 1 a 5 minutos y sale sin sonido: con el video te damos el guion para tu voz.${
           listo ? ' La versión nueva reemplaza a la que tienes aquí.' : ''
         }`}
         creando={accion.cargando}
@@ -384,7 +400,10 @@ export function SeccionVideos({ producto, modoPreferido, irA }) {
         <p className="text-base font-semibold tabular-nums text-stone-700">Créditos de video: {formatoNumero(saldoVideo.total)}</p>
       </div>
       <p className="mt-1 text-base leading-snug text-stone-600">
-        De {DURACION_VIDEO_SEGUNDOS} segundos, verticales, hechos desde la foto del producto. Sin avatar: tú pones tu voz.
+        {videoDelPlan(datos.plan.id, 'corto').segundos !== DURACION_VIDEO_SEGUNDOS
+          ? `Los cortos son de ${videoDelPlan(datos.plan.id, 'corto').segundos} segundos y los de la foto de ${DURACION_VIDEO_SEGUNDOS}`
+          : `De ${DURACION_VIDEO_SEGUNDOS} segundos`}
+        , verticales, hechos desde la foto del producto. Sin avatar: tú pones tu voz.
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
         <Sello tono="oscuro">
@@ -421,7 +440,7 @@ export function SeccionVideos({ producto, modoPreferido, irA }) {
                 {tipo === 'corto'
                   ? 'El producto en uso, como en un video de TikTok.'
                   : 'La foto del producto cobra vida: movimiento de cámara y luz.'}{' '}
-                {TIPOS_VIDEO[tipo].costo} créditos de video cada uno.
+                De {videoDelPlan(datos.plan.id, tipo).segundos} segundos, {videoDelPlan(datos.plan.id, tipo).costo} créditos de video cada uno.
               </p>
               <ul className="mt-3 space-y-3">
                 {Array.from({ length: VIDEOS_POR_TIPO }, (_, i) => (

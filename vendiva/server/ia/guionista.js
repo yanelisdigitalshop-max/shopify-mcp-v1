@@ -331,19 +331,33 @@ const esquemaVideo = z.object({
   conCamara: lista(z.object({ tiempo: texto(24), dices: texto(400), haces: texto(400) }), { min: 2, max: 5 }),
   sinCamara: lista(z.object({ tiempo: texto(24), seVe: texto(400), seEscucha: texto(400) }), { min: 2, max: 5 }),
   textoEnPantalla: textoLibre(80),
+  // Solo en los videos de 2 clips: la frase que engancha al empezar este clip.
+  gancho: textoLibre(140),
 });
+
+// Videos de 20 s (plan Gratis): cada clip de 10 s tiene su papel en el video.
+const PAPEL_DEL_CLIP = {
+  1: 'Es el CLIP 1 de 2 (segundos 0 a 10 del video): abre con un gancho fuerte en los primeros 3 segundos y presenta el producto.',
+  2: 'Es el CLIP 2 de 2 (segundos 10 a 20 del video): sigue donde terminó el clip 1, con otro gancho que retome la atención, muestra el resultado o el beneficio y cierra invitando a ver el producto. Tiene que verse distinto del clip 1 (otro ángulo u otra acción), pero con la misma escena y la misma luz.',
+};
 
 /**
  * El plan de un video: el prompt para Runway (en inglés, desde la foto del producto)
  * y el guion para usar ese clip en los dos modos. Runway hace el video SIN sonido:
  * la voz la pone ella.
  */
-export function generarPlanVideo(ia, { perfil, producto, tipo, indice, segundos, ahora }) {
+export function generarPlanVideo(ia, { perfil, producto, tipo, indice, segundos, ahora, parte = null }) {
   const idea = IDEAS_VIDEO[tipo][indice - 1];
+  // parte = { numero: 1 | 2, anterior?: plan del clip 1 } solo en los videos de 20 s (2 clips).
+  const enPartes = parte
+    ? `\n\nEste video de ${segundos * 2} segundos se hace con 2 clips de ${segundos} segundos que se unen en uno solo. ${PAPEL_DEL_CLIP[parte.numero]}${
+        parte.anterior ? `\nAsí es el clip 1 (para que este siga la misma historia): "${parte.anterior.titulo}". Prompt del clip 1: ${parte.anterior.prompt}` : ''
+      }\nEscribe el prompt, el guion y el gancho SOLO de este clip, con tiempos de 0 a ${segundos} s.`
+    : '';
   const instrucciones = `${describirPedido({ perfil, producto, ahora })}
 
 Vamos a crear un video vertical de ${segundos} segundos con una IA de video (Runway) a partir de la FOTO de este producto. El video sale sin sonido; ella le pone su voz.
-Idea de este video: ${idea}
+Idea de este video: ${idea}${enPartes}
 
 1. "prompt": las instrucciones para la IA de video, EN INGLÉS, de 400 a 900 caracteres. Reglas:
    - Parte de la foto: el producto debe verse igual que en la foto (misma forma, colores y empaque). No inventes partes, logos ni letras.
@@ -355,7 +369,7 @@ Idea de este video: ${idea}
    - "conCamara": ella habla a la cámara antes o después del clip; "dices" y "haces".
    - "sinCamara": el clip y sus manos; "seVe" y "seEscucha" (su voz encima). Su cara no sale.
 3. "textoEnPantalla": un texto corto para poner encima del clip, o vacío.
-4. "titulo": nombre corto del video, en español.
+4. "titulo": nombre corto del video, en español.${parte ? '\n5. "gancho": la frase corta que engancha al empezar este clip (la dice su voz o va en pantalla), en español.' : ''}
 
 Devuelve este JSON:
 {
@@ -363,7 +377,7 @@ Devuelve este JSON:
   "prompt": "",
   "conCamara": [ { "tiempo": "0-3 s", "dices": "", "haces": "" } ],
   "sinCamara": [ { "tiempo": "0-3 s", "seVe": "", "seEscucha": "" } ],
-  "textoEnPantalla": ""
+  "textoEnPantalla": ""${parte ? ',\n  "gancho": ""' : ''}
 }`;
 
   return pedirJson(ia, { instrucciones, esquema: esquemaVideo, maxTokens: 4000, esfuerzo: 'low' });
