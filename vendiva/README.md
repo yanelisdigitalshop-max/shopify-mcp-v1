@@ -13,10 +13,10 @@ Esta es la **app real** (servidor + base de datos), no el prototipo. Se construy
 | Parte 2 | Guiones con la IA real (gratis e ilimitados, en los dos modos), guion de en vivo (10 créditos) y 3 respuestas a comentarios (3 créditos) con aviso antes de crear | Lista para revisar |
 | Parte 3 | Buscador y tendencias con datos de FastMoss (60 búsquedas al mes en Gratis; tendencias solo de pago) | Código listo y probado con un FastMoss de mentira. **Falta la llave de FastMoss** |
 | Parte 4 | Videos con IA (Runway Gen-4 Turbo): 3 videos cortos, 3 desde la foto y 3 GIFs por producto; créditos de texto y de video por separado | Código listo y probado con un Runway de mentira. **Falta la llave de Runway** |
-| Parte 5 | Voz y Programar | Pendiente |
-| Parte 6 | Textos para 4 redes y Vitrina | Pendiente |
-| Parte 7 | Pagos (primero en modo de prueba) | Pendiente |
-| Parte 8 | Publicar en Apple y Google | Pendiente |
+| Parte 5 | Voz (hecha en la Parte 4) y Programar: su calendario de publicaciones | Lista para revisar |
+| Parte 6 | Textos para 4 redes y Vitrina | Lista para revisar (probada con una IA de mentira) |
+| Parte 7 | Pagos con Stripe, en modo de prueba | Código listo y probado con un Stripe de mentira. **Faltan las llaves de prueba de Stripe.** Ningún cobro real sin aprobación escrita de la dueña |
+| Parte 8 | Publicar en Apple y Google | En preparación: apps Capacitor, borrar cuenta, privacidad (borrador), avisos, galería, micrófono y textos de tienda listos. **Faltan decisiones de hosting y de pagos dentro de las apps.** Nada se envía a las tiendas sin aprobación escrita de la dueña |
 
 ## Paso 0: dónde va la llave de Anthropic
 
@@ -82,12 +82,19 @@ Variables de entorno (ver `.env.example`):
 
 | Variable | Para qué | Obligatoria |
 |---|---|---|
-| `DATABASE_URL` | PostgreSQL donde viven las cuentas y los datos | Sí en producción. Sin ella el servidor no arranca |
+| `DATABASE_URL` | PostgreSQL donde viven las cuentas y los datos (en Railway la pone sola la base de datos) | Sí en producción. Sin ella el servidor no arranca |
 | `VENDIVA_ANTHROPIC_API_KEY` | Llave de Claude (Paso 0). También vale `ANTHROPIC_API_KEY` | Desde la Parte 2 |
 | `VENDIVA_FASTMOSS_CLIENT_SECRET` | `client_secret` de FastMoss (buscador y tendencias) | Desde la Parte 3 |
 | `VENDIVA_RUNWAY_API_KEY` | Llave de la API de Runway (videos con IA) | Desde la Parte 4 |
 | `VENDIVA_ELEVENLABS_API_KEY` | Llave de la API de ElevenLabs (voz de IA de los videos) | Desde la Parte 4 |
 | `VENDIVA_ELEVENLABS_VOICE_ID` | La voz de IA elegida (femenina, español). Vacía = voz prediseñada | No, pero recomendada |
+| `VENDIVA_STRIPE_SECRET_KEY` | Llave secreta de Stripe. **Solo de prueba** (`sk_test_...`): con otra el servidor no arranca | Desde la Parte 7 |
+| `VENDIVA_STRIPE_WEBHOOK_SECRET` | Secreto del webhook de Stripe (`whsec_...`) | Desde la Parte 7 |
+| `VENDIVA_PAGOS_REALES` | Quita el seguro de cobros reales. **No se pone** hasta que la dueña lo apruebe por escrito | No |
+| `VENDIVA_FIREBASE_CUENTA_SERVICIO` | Cuenta de servicio de Firebase (el JSON o en base64) para los avisos del teléfono | Desde la Parte 8 |
+| `VENDIVA_REVISOR_CONTRASENA` | Contraseña de la cuenta de los revisores (solo para `npm run cuenta:revisores`) | No |
+| `VENDIVA_RESPALDO_CLAVE` | Llave (32 bytes en base64) que cifra las copias de seguridad. Guardarla también fuera del hosting | Para las copias |
+| `VENDIVA_APP_URL` | Dirección pública para las apps (solo para `npm run app:preparar`) | No |
 | `APP_ORIGIN` | Dirección pública, por ejemplo `https://app.vendiva.com` | Recomendada |
 | `ANTHROPIC_MODEL` | Otro modelo de Claude. Por defecto `claude-haiku-5-5` | No |
 | `PORT` | Puerto. Por defecto 3000 | No |
@@ -114,6 +121,19 @@ server/
   servicios/voces.js   Voz real y voz de IA de cada video
   servicios/mezcla.js  Une la voz con el video al descargarlo (ffmpeg)
   servicios/videos.js  Crear videos, revisar los que Runway termina y devolver créditos si fallan
+  servicios/publicaciones.js  Programar: su calendario de publicaciones
+  servicios/textos-redes.js  Textos de cada guion para Instagram, Facebook y Pinterest
+  servicios/vitrina.js  Vitrina (solo Pro): calificaciones y plan
+  fuentes/stripe.js    Conexión con Stripe (página de pago, suscripciones, firma de los avisos)
+  servicios/pagos.js   Planes pagados, paquetes, cambios de plan, cancelación y cobros fallidos
+  servicios/borrar-cuenta.js  Borrar la cuenta (cancela la suscripción y borra todo)
+  servicios/avisos.js  Avisos del teléfono «Te toca publicar» (Firebase)
+  fuentes/fcm.js       Conexión con Firebase Cloud Messaging
+  scripts/             cuenta-revisores.js, preparar-app.js, respaldo.js (copias de seguridad)
+.railway/railway.ts    Railway: app, base de datos, bucket de copias y copia nocturna (ver DESPLIEGUE.md)
+src/nativo.js          Lo del teléfono en la app: galería y notificaciones
+android/, ios/         Las apps de Capacitor
+tienda/                Textos, ícono y capturas para las tiendas (borrador)
 src/
   estado/Estado.jsx    Un solo estado central; el servidor es la fuente de verdad
   componentes/         ProductCard, PlanCard, Stepper, TabBar, EmptyState, LoadingPulse...
@@ -189,11 +209,126 @@ Los videos de Runway salen sin sonido. Cada video listo tiene «Voz del video»:
 
 - **Voz real (la principal):** ella graba su voz en la app leyendo el guion (hasta 10 segundos, lo que dura el video). Gratis, sin créditos y sin límite. Se escucha junto al video en la app.
 - **Voz de IA (ElevenLabs):** narra lo que «se escucha» del guion sin cámara con una voz femenina en español. **2 créditos de texto**, siempre con el aviso antes (costo, saldo y lo que queda); nada se genera hasta «Sí, crear». Si ElevenLabs falla, se devuelve todo y el uso no cuenta.
-  - **Plan Gratis:** 3 voces de IA al mes con sus créditos de texto. Desde la 4.ª, solo con créditos de paquete; si no tiene, frena con «compra créditos o sube de plan». Vuelven a 3 el día 1.
+  - **Plan Gratis:** 3 voces de IA al mes con sus créditos de texto. Desde la 4.ª se frena hasta el mes siguiente o hasta subir de plan (los paquetes son de video y no pagan la voz; decisión de la dueña, 27 nov 2026). Vuelven a 3 el día 1.
   - **Planes de pago:** sin límite; los créditos de texto siguen su regla de siempre (no frenan).
 - **ElevenLabs** (`server/fuentes/elevenlabs.js`), verificado en su SDK oficial (github.com/elevenlabs/elevenlabs-js) el 25 nov 2026: `POST https://api.elevenlabs.io/v1/text-to-speech/{voice_id}?output_format=mp3_44100_128`, cabecera `xi-api-key`, modelo `eleven_multilingual_v2`. Precio de lista cerca de 0,10 USD por 1.000 caracteres: unos 2 centavos por narración. Nunca se reintenta solo.
 - **Cada video tiene una sola voz;** la nueva reemplaza a la anterior. El audio (unos 10 segundos) se guarda en la base (`voces`) para unirlo al video.
 - **Al descargar**, ffmpeg une la voz con el video en una carpeta temporal que se borra al terminar; el archivo sale con `-con-voz.mp4`. El video sigue sin guardarse en el servidor. Si la voz cambia, el video vuelve a «sin descargar» para que baje el nuevo. El `Dockerfile` instala ffmpeg.
+
+## Parte 5: Programar
+
+Su propio calendario de publicaciones (decisiones de la dueña, 27 nov 2026):
+
+- **Qué hace:** en cada guion y en cada video listo hay un botón **Programar**. Ella elige día y hora; el formulario empieza con la hora sugerida por la IA (hoy si todavía no pasó, si no mañana). Si ya estaba programado, el botón dice cuándo y deja cambiar la hora o quitarlo.
+- **Vendiva no publica en TikTok.** A la hora elegida, en **Hoy** sale «Te toca publicar» con el texto y los hashtags del guion para copiar, y los botones «Ya lo publiqué» y «Cambiar la hora». Ella sube el video a mano.
+- **Avisos:** solo dentro de la app. Las notificaciones del teléfono llegan con la Parte 8 (Apple y Google).
+- **Costo:** gratis e ilimitado en todos los planes. No toca créditos.
+- **En Hoy, «Tu calendario»:** lo que le toca, lo que viene agrupado por día, y lo publicado en los últimos 7 días (con «Deshacer»).
+- **Reglas del servidor** (`shared/programar.js`): la hora viaja con su zona horaria (la del teléfono); no se acepta una hora pasada (con 5 minutos de tolerancia) ni a más de 90 días. Cada guion o video tiene a lo más una publicación pendiente: programarlo otra vez cambia la hora. Tope de seguridad de 60 pendientes a la vez (no es un límite de plan). Si borra el producto, lo suyo sale del calendario.
+- **Rutas:** `POST /api/publicaciones`, `PATCH /api/publicaciones/:id` (`programadaPara` y/o `publicada`), `DELETE /api/publicaciones/:id`. Tabla `publicaciones` (migración `010_programar.sql`).
+
+## Parte 6: textos para 4 redes y Vitrina
+
+Decisiones de la dueña (27 nov 2026):
+
+**Textos para sus redes**
+- En cada guion, el botón **«Textos para mis redes»** escribe, a pedido, un texto adaptado a cada red: Instagram y Facebook con texto y hashtags a su estilo; Pinterest con título y descripción. TikTok no: el guion ya trae su texto.
+- **Solo para las redes que ella marcó.** Si solo marcó TikTok, se le invita a marcar las otras en Mi cuenta.
+- **1 crédito de texto por cada red** (`COSTOS_CREDITOS.textoRed`), con el aviso de costo antes. El servidor exige el costo aceptado, que depende de cuántas redes marcó. Gratis frena si no alcanza (sigue con sus 30 créditos al mes); los planes de pago no frenan. Si la IA falla, se devuelve todo. Volver a crearlos cobra otra vez y reemplaza a los anteriores.
+- **Sus usuarios:** en Mi cuenta, campos opcionales para su usuario de Instagram, Facebook y Pinterest, solo para las redes marcadas. Claude puede usarlos para invitar a seguirla. Nunca contraseñas.
+- Ruta: `POST /api/creaciones/:id/guiones/:numero/textos-redes` `{ costoAceptado }`. Tabla `textos_redes`.
+
+**Vitrina (solo plan Pro, sin créditos extra)**
+- Ella escribe sus **estrellas** (1 a 5, con un decimal), el **número de reseñas** y **de qué se quejan** (lista fija en `QUEJAS_VITRINA` más una queja libre). Vendiva no entra a su TikTok.
+- Claude escribe un **plan** cada vez que actualiza la calificación: prioridades con pasos, una respuesta para reseñas negativas, qué evitar y cuándo revisar. Las instrucciones prohíben reseñas falsas, pedir reseñas a cambio de algo y prometer que la calificación va a subir.
+- **Historial:** cada calificación queda guardada (`vitrina_calificaciones`); se muestran las últimas 12 y cuánto subió o bajó.
+- **Aviso si baja de 4**, en la Vitrina y arriba en Hoy.
+- Si la IA falla, la calificación igual queda guardada y el plan se pide otra vez con «Crear mi plan» (`POST /api/vitrina/:id/plan`).
+- **Gratis, Esencial y Crecimiento** ven el aviso «Subir de plan», igual que en Tendencias; el servidor no deja guardar (`SOLO_PRO`) ni manda su historial. Quien eligió el objetivo «Subir la calificación de mi vitrina» sin ser Pro también ve el aviso en Hoy. La tarjeta de cada plan en Planes dice si incluye la Vitrina.
+
+## Parte 7: pagos con Stripe (modo de prueba)
+
+**Ningún cobro real hasta que la dueña lo apruebe por escrito.** El seguro está en el código:
+
+- Con una llave de Stripe que no sea de prueba (`sk_test_` o `rk_test_`), **el servidor no arranca** (`server/config.js`). La conexión con Stripe lo revisa otra vez antes de cada llamada.
+- El seguro solo se quita poniendo `VENDIVA_PAGOS_REALES` con un texto exacto que está en el código. No se pone hasta la aprobación escrita.
+- Los avisos de Stripe de modo real se ignoran mientras el seguro esté puesto.
+
+Decisiones de la dueña (27 nov 2026):
+
+- **Qué se vende:** suscripciones mensuales (Esencial $19, Crecimiento $39, Pro $59) y paquetes de créditos de video como compra única. Sin prueba gratis: el plan Gratis ya es la prueba.
+- **Créditos:** al pagar recibe enseguida todos los créditos del plan; se reponen en cada cobro mensual, en su propia fecha (no se acumulan). El plan Gratis sigue con el día 1.
+- **Subir de plan:** inmediato; Stripe cobra solo la diferencia de los días que faltan y recibe ya los créditos del plan nuevo. Si el cobro no pasa, no cambia nada.
+- **Bajar de plan o cancelar:** sigue en su plan hasta el fin del mes pagado; después baja o vuelve a Gratis. Si vuelve a Gratis con más de 6 productos, los conserva pero no puede agregar más. Los créditos de paquete no vencen.
+- **Cobro fallido:** Stripe reintenta unos días y se le avisa en Hoy y en Planes, con el botón para actualizar su forma de pago. Si no se logra, vuelve a Gratis.
+- **Sin reembolsos:** puede cancelar cuando quiera y no se vuelve a cobrar; los paquetes no se reembolsan una vez entregados.
+- **Voz de IA:** los paquetes son de video y no pagan la voz. En Gratis, después de las 3 voces de IA del mes, se frena hasta el mes siguiente o hasta subir de plan. En los planes de pago, sin límite.
+- **Términos:** antes de cualquier pago se muestra qué se cobra, cuándo, cómo cancelar y que no hay reembolsos, y ella marca «Acepto los términos de pago y cancelación». Se guarda qué versión aceptó y cuándo. El texto (`shared/terminos.js`) es un **borrador** que la dueña o un abogado revisan antes de cobrar de verdad.
+- **Impuestos: PENDIENTE.** La dueña o su contador lo confirman antes de los cobros reales.
+- **Apple y Google:** por ahora se paga desde la página web de Vendiva; se revisa en la Parte 8.
+
+Cómo funciona:
+
+- Elegir un plan o un paquete abre la **página de pago de Stripe** (Checkout). Stripe muestra las formas de pago que estén activas en la cuenta de la dueña (tarjetas, Apple Pay, Google Pay, Klarna…).
+- Los créditos y el plan **solo cambian cuando Stripe avisa** que el cobro pasó (webhook firmado en `POST /api/pagos/webhook`), una sola vez por cobro (tablas `pagos` y `eventos_stripe`). Un pago que queda en proceso (por ejemplo Klarna) se entrega cuando Stripe confirma.
+- «Mis recibos y forma de pago» abre el portal de clientes de Stripe.
+- La API se verificó en el paquete oficial de Stripe para Node (23.2.0, versión de API `2026-11-18.endive`), porque docs.stripe.com no se pudo abrir desde el entorno de desarrollo.
+
+Para conectarlo (lo hace la dueña, en modo de prueba):
+
+1. En dashboard.stripe.com, con **Modo de prueba** encendido, copiar la llave secreta (`sk_test_...`) a `VENDIVA_STRIPE_SECRET_KEY`.
+2. En Desarrolladores → Webhooks, crear un endpoint a `https://<dominio>/api/pagos/webhook` con los eventos `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated` y `customer.subscription.deleted`. Copiar su secreto (`whsec_...`) a `VENDIVA_STRIPE_WEBHOOK_SECRET`.
+   - **Mientras no haya dominio** (probando en una computadora): en vez de crear el endpoint en el panel, usar la herramienta de línea de comandos de Stripe (Stripe CLI), que reenvía los avisos al servidor local. Con la app corriendo (`npm run dev`), en otra terminal:
+
+     ```bash
+     stripe listen --forward-to localhost:3000/api/pagos/webhook
+     ```
+
+     Al arrancar muestra su propio secreto (`whsec_...`): ese va en `VENDIVA_STRIPE_WEBHOOK_SECRET` mientras se prueba así (en el `.env`, nunca en un chat). Cambia si se vuelve a iniciar sesión en la CLI. Cuando haya dominio, se crea el endpoint del panel y se usa su secreto.
+   - **Sin secreto del webhook, los pagos quedan apagados:** la pestaña Planes dice «Los pagos todavía no están activos». Es a propósito: sin los avisos de Stripe, un pago no podría activar el plan ni entregar los créditos.
+3. En Facturación → Reintentos de cobro: que al agotar los reintentos **se cancele la suscripción** (así vuelve a Gratis).
+4. En el portal de clientes: permitir solo cambiar la forma de pago y ver recibos (cancelar y cambiar de plan se hacen en Vendiva).
+5. Probar con la tarjeta 4242 4242 4242 4242.
+
+**Sin construir todavía:** PayPal (va aparte; falta decidir cómo conectarlo), Shop Pay (no está en la página de pago de Stripe) y Bitcoin (fuera por decisión de la dueña).
+
+## Parte 8: publicar en Apple y Google (en preparación)
+
+**Nada se envía ni se publica en ninguna tienda sin la aprobación escrita de la dueña.** Las cuentas de desarrollador las abre ella y el envío lo hace ella; el código no tiene acceso a esas cuentas.
+
+Decisiones de la dueña (27 nov 2026):
+
+- **Apps con Capacitor** (`android/`, `ios/`, `capacitor.config.json`). Identificador `com.vendiva.app`, nombre «Vendiva». La app abre la página de Vendiva en su dirección pública (`server.url`) y le suma lo del teléfono. Se prepara con `VENDIVA_APP_URL=https://<dominio> npm run app:preparar`.
+- **Sin Mac:** la app de iPhone se compila con un servicio en la nube (por ejemplo Codemagic). La de Android también se puede compilar ahí; en el entorno de desarrollo no se pudo porque el SDK de Android se descarga de un sitio bloqueado.
+- **Cuentas de empresa** a nombre de **Machado Luxury Estates Corp.** (Apple y Google). Solo **Estados Unidos**. **18+**.
+- **Borrar la cuenta** (Mi cuenta → «Borrar mi cuenta», con la contraseña): se cancela YA la suscripción en Stripe (sin reembolso), se borra el cliente de Stripe y todo lo suyo en Vendiva. Si Stripe no puede cancelar, no se borra nada. Página pública `/borrar-cuenta` para Google.
+- **Política de privacidad** (`shared/privacidad.js`, página pública `/privacidad`): **borrador** que revisan la dueña o un abogado. También son públicas `/terminos` y `/ayuda`.
+- **Cuenta para los revisores:** `VENDIVA_REVISOR_CONTRASENA=... npm run cuenta:revisores` crea o pone al día `revision@vendiva.app` con el plan Pro sin cobro y dos productos de ejemplo.
+- **Notificaciones «Te toca publicar»** (Firebase Cloud Messaging, iPhone y Android): el permiso se pide la primera vez que programa algo en la app, no al abrirla. El servidor revisa cada minuto y avisa una vez por publicación en todos sus teléfonos; si cambia la hora, avisa otra vez; no avisa lo que tiene más de 6 horas de atrasado. Al cerrar sesión, ese teléfono deja de recibir.
+- **Videos a la galería:** en la app, «Descargar video» lo guarda en el álbum «Vendiva» de la galería.
+- **Micrófono:** con su texto explicativo (iPhone: `NSMicrophoneUsageDescription`; Android: `RECORD_AUDIO`).
+- **Textos e imágenes de tienda** en `tienda/` (borrador en español para revisar): `tienda/textos-tienda.md`, ícono de 1024 px y capturas de iPhone (1320×2868) y Android (1080×1920).
+- **Shop Pay queda fuera** (decisión de la dueña). PayPal: lo revisa la dueña en su panel de Stripe.
+
+Para conectar los avisos (lo hace la dueña): crear un proyecto en Firebase con las apps `com.vendiva.app` de iPhone y Android; poner `google-services.json` en `android/app/` y `GoogleService-Info.plist` en `ios/App/App/` (no se suben al repositorio si tienen datos privados); subir la llave de APNs de Apple a Firebase; crear una cuenta de servicio con permiso de Firebase Cloud Messaging y poner su JSON en `VENDIVA_FIREBASE_CUENTA_SERVICIO`. Sin eso, la app funciona igual pero sin avisos al teléfono.
+
+**Pagos en las apps: opción (b)** (decisión de la dueña, 27 nov 2026). En la app del teléfono no se compra nada adentro: los botones de planes y paquetes abren la página de Planes de Vendiva en el navegador del teléfono (Safari o Chrome), ya con su sesión, gracias a un **enlace de un solo uso que vence en 10 minutos** (`POST /api/cuenta/enlace-web` → `/?acceso=...#planes`; en la base solo queda su huella). Ahí paga con Stripe como en la web. Al volver a la app, el estado se pone al día solo. Cancelar, seguir con el plan y «Mis recibos y forma de pago» siguen en la app (no cobran).
+- **Apple (tienda de EE. UU.):** desde mayo de 2025 se permiten botones y enlaces a pagar en la web. Sigue sin resolverse si Apple puede exigir además su propio cobro (guía 3.1.3(b)). **Si Apple lo exige, se agrega su cobro (StoreKit)** como otra forma de pagar los mismos planes; el código quedó preparado para eso en un solo lugar (`HojaPagoWeb` en `src/pantallas/Planes.jsx` y `src/nativo.js`).
+- **Google Play (EE. UU.):** hay que inscribir la app en el programa de **enlaces a contenido externo** en Play Console. Google cobra una comisión también por esas ventas y pide reportarlas desde el 1 de octubre de 2026. Las tasas exactas se confirman al inscribirse.
+
+**Pendiente de decisión de la dueña:**
+
+1. **Hosting: Railway** (decisión de la dueña, 27 nov 2026). La configuración está lista y **no se ha contratado ni conectado nada**: `.railway/railway.ts` (app, base de datos, bucket de copias y copia nocturna) y la guía paso a paso en **`DESPLIEGUE.md`**, con las copias de seguridad en dos capas (las de Railway y unas propias, cifradas, cada noche: `npm run respaldo`). Falta comprar el dominio. Precios oficiales confirmados el 27 nov 2026:
+
+   | | Railway | Render | Fly.io |
+   |---|---|---|---|
+   | Plan de la cuenta | Hobby $5/mes, incluye $5 de uso | Hobby $0 (personal) o Pro $25/mes fijo | Sin cuota fija |
+   | Servidor | Por uso: ~$10 por GB de memoria al mes, ~$20 por vCPU al mes | Starter $7/mes (512 MB) | shared-cpu-1x 512 MB: $3.69/mes |
+   | Base de datos | Por uso (la mantiene uno mismo) | Desde ~$6–7/mes + $0.30/GB | Managed Postgres Basic $38/mes |
+   | Tráfico | $0.05/GB | Hobby 5 GB incluidos, luego $0.15/GB | según su tabla |
+   | **Estimado para Vendiva** | **~$7–12/mes** | **~$14–16/mes** (o ~$40 con Pro) | **~$42–44/mes** |
+
+2. **Impuestos y revisión legal** de privacidad y términos (siguen siendo borradores).
 
 ## Decisiones de la dueña sobre la Parte 1
 

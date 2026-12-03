@@ -5,6 +5,11 @@ import crypto from 'node:crypto';
 import { DURACION_VIDEO_SEGUNDOS, LIMITES_GRATIS, MOTOR_VIDEO, PLANES, esPlanDePago, nivelPara, planFrenaEnCero } from '../../shared/datos.js';
 import { sinSesion } from '../errores.js';
 import { pagoVozIA, renovarSiToca, proximaRenovacion, semanaDe } from './creditos.js';
+import { agendaDe } from './publicaciones.js';
+import { textosRedesDe } from './textos-redes.js';
+import { vitrinaDe } from './vitrina.js';
+import { pagosDe, tieneSuscripcion } from './pagos.js';
+import { ZONA_HORARIA } from '../../shared/datos.js';
 
 export function productoPublico(p) {
   return {
@@ -150,6 +155,14 @@ export async function construirEstado(db, usuariaId, ahora = new Date()) {
       };
     }
 
+    // Parte 5: su calendario de publicaciones (gratis e ilimitado en todos los planes).
+    const agenda = await agendaDe(t, usuariaId, ahora);
+
+    // Parte 6: los textos para sus redes de los guiones que se ven, y su Vitrina (solo Pro).
+    const idsGuiones = Object.values(creaciones).map((c) => c.guiones?.id).filter(Boolean);
+    const textosRedes = await textosRedesDe(t, usuariaId, idsGuiones);
+    const vitrina = await vitrinaDe(t, usuaria);
+
     return {
       usuaria: {
         id: usuaria.id,
@@ -164,6 +177,9 @@ export async function construirEstado(db, usuariaId, ahora = new Date()) {
         modoGrabacion: perfil.modo_grabacion,
         objetivo: perfil.objetivo,
         usuarioTiktok: perfil.usuario_tiktok,
+        usuarioInstagram: perfil.usuario_instagram,
+        usuarioFacebook: perfil.usuario_facebook,
+        usuarioPinterest: perfil.usuario_pinterest,
         redes: perfil.redes,
         onboardingPaso: perfil.onboarding_paso,
         onboardingCompleto: perfil.onboarding_completo,
@@ -187,13 +203,21 @@ export async function construirEstado(db, usuariaId, ahora = new Date()) {
         // Voz de IA: cuánto cuesta, con qué se paga la próxima y cuántas lleva este mes (Gratis: 3).
         vozIA: pagoVozIA(usuaria),
         periodo: usuaria.periodo_creditos,
-        renuevaEl: proximaRenovacion(usuaria.periodo_creditos),
+        // Con suscripción: el día de su próximo cobro (en su propia fecha). Si no, el día 1.
+        renuevaEl: tieneSuscripcion(usuaria) && usuaria.suscripcion_fin
+          ? new Intl.DateTimeFormat('en-CA', { timeZone: ZONA_HORARIA, year: 'numeric', month: '2-digit', day: '2-digit' }).format(usuaria.suscripcion_fin)
+          : proximaRenovacion(usuaria.periodo_creditos),
       },
       productos: productos.map(productoPublico),
       creaciones,
       videos,
       buscador,
       tendencias,
+      agenda,
+      textosRedes,
+      vitrina,
+      // Parte 7: pagos (modo de prueba) y su suscripción.
+      pagos: pagosDe(usuaria),
       limites: {
         productosUsados: totalProductos,
         productosMax: plan.maxProductos,
