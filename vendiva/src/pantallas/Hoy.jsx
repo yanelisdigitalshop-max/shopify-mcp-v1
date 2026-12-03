@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { ArrowRight, Plus, TrendingUp } from 'lucide-react';
-import { NIVELES, formatoNumero, nivelPara } from '../../shared/datos.js';
+import { NIVELES, avancePiloto, formatoNumero, nivelPara } from '../../shared/datos.js';
 import { EmptyState } from '../componentes/EmptyState.jsx';
 import { IlustracionCaja } from '../componentes/Ilustraciones.jsx';
 import { ProductCard } from '../componentes/ProductCard.jsx';
@@ -24,6 +24,8 @@ const fechaDeHoy = () => {
 
 function TarjetaNivel({ seguidores, nivel, subio, alActualizar }) {
   const faltan = nivel.siguiente?.faltan;
+  // Con menos de 1.000 seguidores, el avance se mide contra los 1.000 que pide TikTok Shop para el piloto.
+  const piloto = avancePiloto(seguidores);
   return (
     <section aria-label="Tu nivel" className="sombra-flotante relative overflow-hidden rounded-3xl bg-stone-900 p-5 text-orange-50 md:p-6">
       <div className="pointer-events-none absolute -right-12 -top-16 h-44 w-44 rounded-full bg-orange-600/30 blur-3xl" aria-hidden="true" />
@@ -44,6 +46,25 @@ function TarjetaNivel({ seguidores, nivel, subio, alActualizar }) {
           <span className="text-lg text-orange-100/70">{seguidores === 1 ? 'seguidor' : 'seguidores'}</span>
         </p>
 
+        {!piloto.llego ? (
+          <>
+            <div className="mt-5 h-2 overflow-hidden rounded-full bg-white/15" aria-hidden="true">
+              <span
+                className="block h-full rounded-full bg-amber-400 transition-[width] duration-700 ease-out"
+                style={{ width: `${Math.max(3, piloto.progreso * 100)}%` }}
+              />
+            </div>
+            <p className="mt-1.5 text-sm font-semibold tabular-nums text-orange-100/70">
+              {formatoNumero(seguidores)} de {formatoNumero(piloto.meta)}
+            </p>
+            <p className="mt-2 text-base leading-snug text-orange-100/85">
+              {piloto.faltan === 1 ? 'Te falta ' : 'Te faltan '}
+              <strong className="font-bold text-white">{formatoNumero(piloto.faltan)}</strong> para los{' '}
+              <strong className="font-bold text-white">{formatoNumero(piloto.meta)} seguidores</strong> que pide TikTok Shop para el programa piloto.
+            </p>
+          </>
+        ) : (
+          <>
         <div className="mt-5 flex gap-1" aria-hidden="true">
           {NIVELES.map((n) => (
             <span key={n.numero} className={`h-2 flex-1 overflow-hidden rounded-full ${n.numero < nivel.numero ? 'bg-amber-400' : 'bg-white/15'}`}>
@@ -68,6 +89,8 @@ function TarjetaNivel({ seguidores, nivel, subio, alActualizar }) {
             'Estás en el nivel más alto, y aquí no hay techo.'
           )}
         </p>
+          </>
+        )}
 
         <Boton variante="oscuro" className="mt-5 min-h-12" onClick={alActualizar}>
           Actualizar mis seguidores
@@ -198,16 +221,30 @@ export function Hoy({ irA, foco }) {
 
           {productos.length === 0 ? (
             <Tarjeta className="mt-3 p-5">
-              <EmptyState
-                ilustracion={IlustracionCaja}
-                titulo="Empieza con tu primer producto"
-                texto="Agrega el producto que recibiste de muestra. Desde ahí salen tus guiones y tus videos."
-                accion={
-                  <Boton icono={Plus} onClick={() => setAgregar(true)}>
-                    Agregar mi producto
-                  </Boton>
-                }
-              />
+              {avancePiloto(perfil.seguidores).llego ? (
+                <EmptyState
+                  ilustracion={IlustracionCaja}
+                  titulo="Empieza con tu primer producto"
+                  texto="Agrega el producto que recibiste de muestra. Desde ahí salen tus guiones y tus videos."
+                  accion={
+                    <Boton icono={Plus} onClick={() => setAgregar(true)}>
+                      Agregar mi producto
+                    </Boton>
+                  }
+                />
+              ) : (
+                // Con menos de 1.000 todavía no está en TikTok Shop ni recibe muestras: su primer paso es crecer.
+                <EmptyState
+                  ilustracion={IlustracionCaja}
+                  titulo="Tu primer paso: llegar a 1.000 seguidores"
+                  texto={`TikTok Shop pide ${formatoNumero(avancePiloto(perfil.seguidores).meta)} seguidores para entrar al programa piloto y recibir productos de muestra. Mientras llegas, publica seguido videos de tu nicho. Si ya tienes un producto propio que usas, agrégalo y Vendiva te da guiones para grabarlo.`}
+                  accion={
+                    <Boton variante="suave" icono={Plus} onClick={() => setAgregar(true)}>
+                      Agregar un producto que ya tengo
+                    </Boton>
+                  }
+                />
+              )}
             </Tarjeta>
           ) : (
             <>

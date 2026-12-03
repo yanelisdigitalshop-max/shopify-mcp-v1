@@ -173,3 +173,29 @@ test('metas: "primeros 1.000" no se quita al bajar los seguidores', async () => 
   const r = await c.patch('/api/perfil', { seguidores: 10 });
   assert.equal(r.json.estado.perfil.objetivo, 'primeros_1000');
 });
+
+test('metas: una cuenta de antes de la regla con meta bloqueada la pierde al cargar, y se dice cuál era', async () => {
+  const { c, estado } = await conCuenta();
+  await c.patch('/api/perfil', { nicho: 'Belleza', seguidores: 294, modoGrabacion: 'sin_camara', objetivo: 'primeros_1000', onboardingCompleto: true });
+  // Como quedó guardada antes de que existiera la regla:
+  await s.db.query("update perfiles set objetivo = 'programa_piloto' where usuaria_id = $1", [estado.usuaria.id]);
+
+  const primera = (await c.get('/api/estado')).json.estado.perfil;
+  assert.equal(primera.objetivo, null, 'se quitó al cargar, sin actualizar seguidores');
+  assert.equal(primera.metaQuitada, 'programa_piloto', 'dice cuál era para el aviso');
+  assert.equal(primera.seguidores, 294, 'sus seguidores no cambian');
+  const enBase = (await s.db.query('select objetivo from perfiles where usuaria_id = $1', [estado.usuaria.id])).rows[0];
+  assert.equal(enBase.objetivo, null, 'quedó quitada en la base');
+
+  const segunda = (await c.get('/api/estado')).json.estado.perfil;
+  assert.equal(segunda.objetivo, null);
+  assert.equal(segunda.metaQuitada, null, 'solo se avisa cuál era una vez');
+});
+
+test('metas: al cargar no se toca una meta válida', async () => {
+  const { c } = await conCuenta();
+  await c.patch('/api/perfil', { nicho: 'Belleza', seguidores: 294, modoGrabacion: 'sin_camara', objetivo: 'primeros_1000', onboardingCompleto: true });
+  const p = (await c.get('/api/estado')).json.estado.perfil;
+  assert.equal(p.objetivo, 'primeros_1000');
+  assert.equal(p.metaQuitada, null);
+});

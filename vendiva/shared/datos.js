@@ -149,6 +149,16 @@ export function nivelPara(seguidores) {
   };
 }
 
+/**
+ * Avance hacia los 1.000 seguidores que pide TikTok Shop para el programa piloto de afiliadas.
+ * Con menos de 1.000, en Hoy el progreso se mide contra esta meta (no contra el siguiente nivel).
+ */
+export function avancePiloto(seguidores) {
+  const n = Math.max(0, Math.floor(Number(seguidores) || 0));
+  const meta = SEGUIDORES_PARA_AFILIADA;
+  return { meta, llego: n >= meta, faltan: Math.max(0, meta - n), progreso: Math.min(1, n / meta) };
+}
+
 // Opciones del registro paso a paso.
 export const MODOS_GRABACION = [
   {

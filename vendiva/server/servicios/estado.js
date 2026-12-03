@@ -2,7 +2,7 @@
 // El servidor es la fuente de verdad: cada cambio devuelve este mismo objeto.
 
 import crypto from 'node:crypto';
-import { DURACION_VIDEO_SEGUNDOS, LIMITES_GRATIS, MOTOR_VIDEO, PLANES, esPlanDePago, nivelPara, planFrenaEnCero } from '../../shared/datos.js';
+import { DURACION_VIDEO_SEGUNDOS, LIMITES_GRATIS, MOTOR_VIDEO, PLANES, esPlanDePago, nivelPara, objetivoDisponible, planFrenaEnCero } from '../../shared/datos.js';
 import { sinSesion } from '../errores.js';
 import { pagoVozIA, renovarSiToca, proximaRenovacion, semanaDe } from './creditos.js';
 import { agendaDe } from './publicaciones.js';
@@ -66,6 +66,14 @@ export async function construirEstado(db, usuariaId, ahora = new Date()) {
     const usuaria = await renovarSiToca(t, rows[0], ahora);
 
     const perfil = (await t.query('select * from perfiles where usuaria_id = $1', [usuariaId])).rows[0];
+    // Regla de metas: si la meta guardada ya no es posible con sus seguidores (por ejemplo, una cuenta
+    // de antes de la regla), se quita al cargar, sin esperar a que actualice sus seguidores.
+    let metaQuitada = null;
+    if (perfil?.objetivo && !objetivoDisponible(perfil.objetivo, perfil.seguidores).disponible) {
+      await t.query('update perfiles set objetivo = null, actualizado_en = now() where usuaria_id = $1', [usuariaId]);
+      metaQuitada = perfil.objetivo;
+      perfil.objetivo = null;
+    }
     const productos = (
       await t.query('select * from productos where usuaria_id = $1 and not oculto order by creado_en desc, id', [
         usuariaId,
@@ -176,6 +184,8 @@ export async function construirEstado(db, usuariaId, ahora = new Date()) {
         seguidores: perfil.seguidores,
         modoGrabacion: perfil.modo_grabacion,
         objetivo: perfil.objetivo,
+        // Solo en la respuesta que la quitó: cuál era, para decírselo en el aviso.
+        metaQuitada,
         usuarioTiktok: perfil.usuario_tiktok,
         usuarioInstagram: perfil.usuario_instagram,
         usuarioFacebook: perfil.usuario_facebook,

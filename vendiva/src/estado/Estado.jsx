@@ -21,8 +21,12 @@ function reductor(estado, accion) {
   switch (accion.tipo) {
     case 'cargando':
       return { ...estado, fase: 'cargando', errorArranque: null };
-    case 'listo':
-      return { ...estado, fase: 'listo', datos: accion.estado, errorArranque: null };
+    case 'listo': {
+      // Al cargar, el servidor dice qué meta quitó (solo en esa respuesta): se recuerda aunque se cargue otra vez.
+      const mismaCuenta = estado.datos?.usuaria?.id != null && estado.datos.usuaria.id === accion.estado?.usuaria?.id;
+      const metaQuitada = accion.estado?.perfil?.objetivo ? null : (accion.estado?.perfil?.metaQuitada ?? (mismaCuenta ? estado.metaQuitada : null));
+      return { ...estado, fase: 'listo', datos: accion.estado, errorArranque: null, metaQuitada };
+    }
     case 'falloArranque':
       return { ...estado, fase: 'error', errorArranque: accion.error };
     case 'estado': {
@@ -30,7 +34,8 @@ function reductor(estado, accion) {
       const mismaCuenta = estado.datos?.usuaria?.id === accion.estado?.usuaria?.id;
       const antes = mismaCuenta ? estado.datos?.perfil?.objetivo : null;
       const ahora = accion.estado?.perfil?.objetivo;
-      const metaQuitada = ahora ? null : antes ?? (mismaCuenta ? estado.metaQuitada : null);
+      // Si el servidor la quitó al cargar (meta guardada que ya no vale), él dice cuál era.
+      const metaQuitada = ahora ? null : (accion.estado?.perfil?.metaQuitada ?? antes ?? (mismaCuenta ? estado.metaQuitada : null));
       return { ...estado, datos: accion.estado, sesionVencida: false, metaQuitada };
     }
     case 'salio':

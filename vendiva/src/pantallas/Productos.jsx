@@ -8,6 +8,7 @@ import { IlustracionCaja } from '../componentes/Ilustraciones.jsx';
 import { ProductCard } from '../componentes/ProductCard.jsx';
 import { AvisoError, Boton, Hoja, Tarjeta } from '../componentes/base.jsx';
 import { useAccion, useEstado } from '../estado/Estado.jsx';
+import { avancePiloto } from '../../shared/datos.js';
 import { FormularioProducto } from './FormularioProducto.jsx';
 import { BuscadorProductos, TendenciasSemana, useVistaInicial } from './Descubrir.jsx';
 
@@ -99,6 +100,8 @@ export function Productos({ irA, foco }) {
 function MisProductos({ irA, verBuscador }) {
   const { datos } = useEstado();
   const { productos, limites, plan } = datos;
+  // Con menos de 1.000 seguidores no está en TikTok Shop: no se le piden productos de muestra.
+  const enPiloto = avancePiloto(datos.perfil.seguidores).llego;
   const [formulario, setFormulario] = useState({ abierta: false, producto: null });
   const [porBorrar, setPorBorrar] = useState(null);
   const [idNuevo, setIdNuevo] = useState(null);
@@ -116,7 +119,7 @@ function MisProductos({ irA, verBuscador }) {
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <div>
           <h1 className="text-3xl font-extrabold leading-tight tracking-tight text-stone-900">Mis productos</h1>
-          <p className="mt-1 text-base text-stone-600">Lo que recibiste de muestra y quieres mostrar.</p>
+          <p className="mt-1 text-base text-stone-600">{enPiloto ? 'Lo que recibiste de muestra y quieres mostrar.' : 'Productos propios que ya tienes y quieres mostrar.'}</p>
         </div>
         <Cupo usados={limites.productosUsados} maximo={limites.productosMax} />
       </div>
@@ -126,11 +129,15 @@ function MisProductos({ irA, verBuscador }) {
           <EmptyState
             ilustracion={IlustracionCaja}
             titulo="Todavía no tienes productos"
-            texto="Agrega el que recibiste de muestra, o busca ideas de qué vender."
+            texto={
+              enPiloto
+                ? 'Agrega el que recibiste de muestra, o busca ideas de qué vender.'
+                : 'Agrega un producto propio que ya tengas, o busca ideas de qué vender. Las muestras de TikTok Shop llegan cuando entras al programa piloto, con 1.000 seguidores.'
+            }
             accion={
               <div className="space-y-3">
                 <Boton icono={Plus} onClick={abrirNuevo}>
-                  Agregar mi producto
+                  {enPiloto ? 'Agregar mi producto' : 'Agregar un producto que ya tengo'}
                 </Boton>
                 <Boton variante="secundario" icono={Search} onClick={verBuscador}>
                   Descubre qué vender
