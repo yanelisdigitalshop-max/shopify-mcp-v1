@@ -6,6 +6,7 @@ import { MODOS_GRABACION, NEGOCIO, OBJETIVOS, PLANES, REDES, formatoNumero, obje
 import { AvisoError, Boton, Campo, Hoja, Opcion, Tarjeta } from '../componentes/base.jsx';
 import { useAccion, useEstado } from '../estado/Estado.jsx';
 import { BotonAtras } from './Acceso.jsx';
+import { AvisoMetaQuitada } from '../componentes/AvisoMetaQuitada.jsx';
 import { ICONO_MODO, ICONO_OBJETIVO } from './Registro.jsx';
 
 const USUARIOS_REDES = [
@@ -114,7 +115,7 @@ function HojaBorrar({ abierta, alCerrar }) {
 }
 
 export function Cuenta({ alVolver }) {
-  const { datos, acciones } = useEstado();
+  const { datos, acciones, metaQuitada: metaQuitadaAntes } = useEstado();
   const { usuaria, perfil, historial } = datos;
   const [guardado, setGuardado] = useState(false);
   const guardar = useAccion(acciones.guardarPerfil, { alExito: () => setGuardado(true) });
@@ -187,10 +188,9 @@ export function Cuenta({ alVolver }) {
           </fieldset>
           <fieldset>
             <legend className="mb-2 text-base font-semibold text-stone-800">Mi objetivo</legend>
-            {!f.objetivo && metaQuitada && (
-              <p className="mb-3 rounded-2xl bg-amber-100 px-4 py-3 text-base leading-snug text-amber-950" role="status">
-                Tu meta «{metaQuitada.nombre}» ya no está disponible con {formatoNumero(perfil.seguidores)} seguidores. Elige otra para guardar tus cambios.
-              </p>
+            {/* Su meta ya no es posible: la quitó el servidor al bajar sus seguidores, o la guardada ya no vale. */}
+            {!f.objetivo && (metaQuitada || !perfil.objetivo) && (
+              <AvisoMetaQuitada className="mb-3" metaId={metaQuitada?.id ?? metaQuitadaAntes} seguidores={perfil.seguidores} cierre="Elige otra para guardar tus cambios." />
             )}
             <div className="space-y-3" role="radiogroup">
               {metas.map((o) => (

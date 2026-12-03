@@ -27,7 +27,7 @@ const enHoras = (h) => new Date(Date.now() + h * 3600e3).toISOString();
 async function conGuionProgramado(horas = -0.01) {
   const c = s.cliente();
   const usuariaId = (await c.post('/api/cuenta/registro', cuentaNueva())).json.estado.usuaria.id;
-  await c.patch('/api/perfil', { nicho: 'Cabello', seguidores: 10, modoGrabacion: 'sin_camara', objetivo: 'vender_mas', onboardingCompleto: true });
+  await c.patch('/api/perfil', { nicho: 'Cabello', seguidores: 10, modoGrabacion: 'sin_camara', objetivo: 'primeros_1000', onboardingCompleto: true });
   const p = await c.post('/api/productos', { nombre: 'Cepillo alisador' });
   const g = await c.post(`/api/productos/${p.json.productoId}/guiones`);
   const r = await c.post('/api/publicaciones', { tipo: 'guion', creacionId: g.json.creacion.id, numero: 1, programadaPara: enHoras(horas) });

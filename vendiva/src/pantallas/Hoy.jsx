@@ -13,6 +13,7 @@ import { AvisoVitrinaHoy } from './Vitrina.jsx';
 import { AvisoPagoHoy } from './Planes.jsx';
 import { SeccionExtras, SeccionGuiones } from './Creaciones.jsx';
 import { FormularioProducto } from './FormularioProducto.jsx';
+import { AvisoMetaQuitada } from '../componentes/AvisoMetaQuitada.jsx';
 import { SeccionVideos } from './Videos.jsx';
 import { leerEntero } from './Registro.jsx';
 
@@ -129,7 +130,7 @@ function HojaSeguidores({ abierta, alCerrar, actuales, alSubir }) {
 }
 
 export function Hoy({ irA, foco }) {
-  const { datos } = useEstado();
+  const { datos, metaQuitada } = useEstado();
   const { usuaria, perfil, nivel, productos, limites } = datos;
   const [elegido, setElegido] = useState(foco?.productoId ?? null);
 
@@ -164,6 +165,14 @@ export function Hoy({ irA, foco }) {
         <div className="mt-5">
           <TarjetaNivel seguidores={perfil.seguidores} nivel={nivel} subio={subio} alActualizar={() => setEditarSeguidores(true)} />
         </div>
+        {/* Al bajar de 1.000 seguidores, el servidor quita la meta que ya no es posible: se le avisa aquí mismo. */}
+        {perfil.onboardingCompleto && !perfil.objetivo && (
+          <AvisoMetaQuitada className="anim-entrar mt-4" metaId={metaQuitada} seguidores={perfil.seguidores} cierre="Elige otra en Mi cuenta.">
+            <Boton variante="secundario" className="mt-3 min-h-12" onClick={() => irA('cuenta')}>
+              Elegir otra meta
+            </Boton>
+          </AvisoMetaQuitada>
+        )}
       </div>
 
       <div className="mt-8 space-y-8 md:col-span-3 md:mt-1">

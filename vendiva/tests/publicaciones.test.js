@@ -24,7 +24,7 @@ const estado = async (c) => (await c.get('/api/estado')).json.estado;
 async function conGuiones() {
   const c = s.cliente();
   const usuariaId = (await c.post('/api/cuenta/registro', cuentaNueva())).json.estado.usuaria.id;
-  await c.patch('/api/perfil', { nicho: 'Cuidado del cabello', seguidores: 340, modoGrabacion: 'sin_camara', objetivo: 'vender_mas', onboardingCompleto: true });
+  await c.patch('/api/perfil', { nicho: 'Cuidado del cabello', seguidores: 340, modoGrabacion: 'sin_camara', objetivo: 'primeros_1000', onboardingCompleto: true });
   const p = await c.post('/api/productos', { nombre: 'Cepillo alisador', descripcion: 'Alisa sin calor.' });
   const g = await c.post(`/api/productos/${p.json.productoId}/guiones`);
   assert.equal(g.estado, 201);
@@ -165,7 +165,7 @@ test('las publicadas se muestran 7 días; un producto borrado saca lo suyo del c
 test('programar un video listo; uno que todavía se está creando, no', async () => {
   const c = s.cliente();
   await c.post('/api/cuenta/registro', cuentaNueva());
-  await c.patch('/api/perfil', { nicho: 'Cabello', seguidores: 10, modoGrabacion: 'sin_camara', objetivo: 'vender_mas', onboardingCompleto: true });
+  await c.patch('/api/perfil', { nicho: 'Cabello', seguidores: 10, modoGrabacion: 'sin_camara', objetivo: 'primeros_1000', onboardingCompleto: true });
   const b = (await c.post('/api/buscador', { consulta: 'hair brush' })).json.busqueda;
   const productoId = (await c.post(`/api/buscador/${b.id}/guardar`, { indice: 0 })).json.productoId;
   const v = await c.post(`/api/productos/${productoId}/videos`, { tipo: 'corto', indice: 1, costoAceptado: 0 });

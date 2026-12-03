@@ -26,7 +26,7 @@ const DIA = 24 * 3600 * 1000;
 async function cuenta() {
   const c = s.cliente();
   const usuariaId = (await c.post('/api/cuenta/registro', cuentaNueva())).json.estado.usuaria.id;
-  await c.patch('/api/perfil', { nicho: 'Cabello', seguidores: 10, modoGrabacion: 'sin_camara', objetivo: 'vender_mas', onboardingCompleto: true });
+  await c.patch('/api/perfil', { nicho: 'Cabello', seguidores: 10, modoGrabacion: 'sin_camara', objetivo: 'primeros_1000', onboardingCompleto: true });
   return { c, usuariaId };
 }
 /** Una cuenta que ya pagó un plan (en la página de Stripe de mentira). */

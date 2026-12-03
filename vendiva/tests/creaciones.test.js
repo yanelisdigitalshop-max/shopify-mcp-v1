@@ -24,7 +24,7 @@ async function conProducto({ seguidores = 340, modoGrabacion = 'sin_camara' } = 
   const c = s.cliente();
   const alta = await c.post('/api/cuenta/registro', cuentaNueva());
   const usuariaId = alta.json.estado.usuaria.id;
-  await c.patch('/api/perfil', { nicho: 'Cuidado del cabello', seguidores, modoGrabacion, objetivo: 'vender_mas', onboardingCompleto: true });
+  await c.patch('/api/perfil', { nicho: 'Cuidado del cabello', seguidores, modoGrabacion, objetivo: 'primeros_1000', onboardingCompleto: true });
   const p = await c.post('/api/productos', { nombre: 'Cepillo alisador de cerdas suaves', descripcion: 'Alisa sin calor. Para cabello con frizz.', precio: 14.99, comisionPct: 15 });
   return { c, usuariaId, productoId: p.json.productoId };
 }

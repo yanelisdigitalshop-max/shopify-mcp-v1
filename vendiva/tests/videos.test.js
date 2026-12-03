@@ -30,7 +30,7 @@ beforeEach(() => {
 async function conProducto({ plan = 'gratis' } = {}) {
   const c = s.cliente();
   const usuariaId = (await c.post('/api/cuenta/registro', cuentaNueva())).json.estado.usuaria.id;
-  await c.patch('/api/perfil', { nicho: 'Cuidado del cabello', seguidores: 340, modoGrabacion: 'sin_camara', objetivo: 'vender_mas', onboardingCompleto: true });
+  await c.patch('/api/perfil', { nicho: 'Cuidado del cabello', seguidores: 340, modoGrabacion: 'sin_camara', objetivo: 'primeros_1000', onboardingCompleto: true });
   if (plan !== 'gratis') await s.db.query("update usuarias set plan = $2, periodo_creditos = '2000-01' where id = $1", [usuariaId, plan]);
   const b = (await c.post('/api/buscador', { consulta: 'hair brush' })).json.busqueda;
   const g = await c.post(`/api/buscador/${b.id}/guardar`, { indice: 0 });

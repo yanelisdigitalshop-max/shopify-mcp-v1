@@ -18,7 +18,7 @@ async function cuenta() {
   const datos = cuentaNueva();
   const c = s.cliente();
   const usuariaId = (await c.post('/api/cuenta/registro', datos)).json.estado.usuaria.id;
-  await c.patch('/api/perfil', { nicho: 'Cabello', seguidores: 10, modoGrabacion: 'sin_camara', objetivo: 'vender_mas', onboardingCompleto: true });
+  await c.patch('/api/perfil', { nicho: 'Cabello', seguidores: 10, modoGrabacion: 'sin_camara', objetivo: 'primeros_1000', onboardingCompleto: true });
   return { c, usuariaId, datos };
 }
 const cuantas = async (tabla, usuariaId) => (await s.db.query(`select count(*)::int as n from ${tabla} where usuaria_id = $1`, [usuariaId])).rows[0].n;

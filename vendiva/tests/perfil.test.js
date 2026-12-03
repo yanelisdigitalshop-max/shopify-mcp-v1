@@ -105,3 +105,71 @@ test('puede corregir su nombre, su teléfono y dejar vacío su usuario de TikTok
   r = await c.patch('/api/perfil', { usuarioTiktok: '' });
   assert.equal(r.json.estado.perfil.usuarioTiktok, null);
 });
+
+// ── Regla de metas en el servidor ───────────────────────────────────────────────
+// Con menos de 1.000 seguidores solo se guarda "Llegar a mis primeros 1.000 seguidores".
+
+test('metas: con menos de 1.000 seguidores el servidor rechaza las 3 bloqueadas y no guarda nada', async () => {
+  const { c } = await conCuenta();
+  await c.patch('/api/perfil', { nicho: 'Belleza', seguidores: 340, onboardingPaso: 3 });
+  for (const [objetivo, nombre, motivo] of [
+    ['vender_mas', 'Vender más', 'Para vender necesitas estar en TikTok Shop.'],
+    ['programa_piloto', 'Entrar al programa piloto de afiliadas', 'Pide 1.000 seguidores y estar en TikTok Shop.'],
+    ['subir_vitrina', 'Subir la calificación de mi vitrina', 'Pide 1.000 seguidores y estar en TikTok Shop.'],
+  ]) {
+    const r = await c.patch('/api/perfil', { objetivo, onboardingPaso: 5 });
+    assert.equal(r.estado, 422, objetivo);
+    assert.equal(r.json.error.codigo, 'OBJETIVO_NO_DISPONIBLE');
+    assert.equal(r.json.error.mensaje, `Con 340 seguidores todavía no puedes elegir «${nombre}». ${motivo} Por ahora elige «Llegar a mis primeros 1.000 seguidores».`);
+  }
+  const e = (await c.get('/api/estado')).json.estado;
+  assert.equal(e.perfil.objetivo, null, 'no se guardó ninguna');
+  assert.equal(e.perfil.onboardingPaso, 3, 'ni avanzó el paso');
+  const ok = await c.patch('/api/perfil', { objetivo: 'primeros_1000', onboardingPaso: 5 });
+  assert.equal(ok.estado, 200);
+  assert.equal(ok.json.estado.perfil.objetivo, 'primeros_1000');
+});
+
+test('metas: tampoco pasa bajando los seguidores y eligiendo la meta en la misma petición', async () => {
+  const { c } = await conCuenta();
+  await c.patch('/api/perfil', { nicho: 'Belleza', seguidores: 1500, modoGrabacion: 'sin_camara', objetivo: 'subir_vitrina', onboardingCompleto: true });
+  const r = await c.patch('/api/perfil', { seguidores: 999, objetivo: 'programa_piloto' });
+  assert.equal(r.estado, 422);
+  const p = (await c.get('/api/estado')).json.estado.perfil;
+  assert.equal(p.seguidores, 1500, 'nada cambió');
+  assert.equal(p.objetivo, 'subir_vitrina');
+});
+
+test('metas: con 1.000 o más se guardan las 4', async () => {
+  const { c } = await conCuenta();
+  await c.patch('/api/perfil', { nicho: 'Belleza', seguidores: 1000, onboardingPaso: 3 });
+  for (const objetivo of ['vender_mas', 'primeros_1000', 'programa_piloto', 'subir_vitrina']) {
+    const r = await c.patch('/api/perfil', { objetivo });
+    assert.equal(r.estado, 200, objetivo);
+    assert.equal(r.json.estado.perfil.objetivo, objetivo);
+  }
+});
+
+test('metas: al bajar de 1.000 seguidores la meta que ya no es posible se quita en ese momento', async () => {
+  const { c } = await conCuenta();
+  await c.patch('/api/perfil', { nicho: 'Belleza', seguidores: 1500, modoGrabacion: 'sin_camara', objetivo: 'vender_mas', onboardingCompleto: true });
+  // Bajar sin cruzar los 1.000: la meta se queda.
+  let r = await c.patch('/api/perfil', { seguidores: 1000 });
+  assert.equal(r.json.estado.perfil.objetivo, 'vender_mas');
+  // Bajar de 1.000 (como desde Hoy): se quita.
+  r = await c.patch('/api/perfil', { seguidores: 340 });
+  assert.equal(r.estado, 200);
+  assert.equal(r.json.estado.perfil.seguidores, 340);
+  assert.equal(r.json.estado.perfil.objetivo, null);
+  assert.equal(r.json.estado.perfil.onboardingCompleto, true, 'sigue con su registro terminado');
+  // Volver a subir no la recupera sola: ella elige.
+  r = await c.patch('/api/perfil', { seguidores: 1200 });
+  assert.equal(r.json.estado.perfil.objetivo, null);
+});
+
+test('metas: "primeros 1.000" no se quita al bajar los seguidores', async () => {
+  const { c } = await conCuenta();
+  await c.patch('/api/perfil', { nicho: 'Belleza', seguidores: 1500, modoGrabacion: 'sin_camara', objetivo: 'primeros_1000', onboardingCompleto: true });
+  const r = await c.patch('/api/perfil', { seguidores: 10 });
+  assert.equal(r.json.estado.perfil.objetivo, 'primeros_1000');
+});

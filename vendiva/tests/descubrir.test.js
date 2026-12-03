@@ -26,7 +26,7 @@ async function conCuenta({ plan = 'gratis' } = {}) {
   const c = s.cliente();
   const alta = await c.post('/api/cuenta/registro', cuentaNueva());
   const usuariaId = alta.json.estado.usuaria.id;
-  await c.patch('/api/perfil', { nicho: 'Cuidado del cabello', seguidores: 340, modoGrabacion: 'sin_camara', objetivo: 'vender_mas', onboardingCompleto: true });
+  await c.patch('/api/perfil', { nicho: 'Cuidado del cabello', seguidores: 340, modoGrabacion: 'sin_camara', objetivo: 'primeros_1000', onboardingCompleto: true });
   if (plan !== 'gratis') await s.db.query('update usuarias set plan = $2 where id = $1', [usuariaId, plan]);
   return { c, usuariaId };
 }

@@ -14,6 +14,7 @@ const INICIAL = {
   datos: null, // null = sin sesión. Con sesión: { usuaria, perfil, nivel, plan, creditos, productos, creaciones, limites, historial }
   sesionVencida: false,
   avisoEntrada: null, // Parte 8: por qué no sirvió un enlace de acceso de la app
+  metaQuitada: null, // la meta que el servidor quitó al bajar sus seguidores de 1.000 (para decirle cuál)
 };
 
 function reductor(estado, accion) {
@@ -24,14 +25,20 @@ function reductor(estado, accion) {
       return { ...estado, fase: 'listo', datos: accion.estado, errorArranque: null };
     case 'falloArranque':
       return { ...estado, fase: 'error', errorArranque: accion.error };
-    case 'estado':
-      return { ...estado, datos: accion.estado, sesionVencida: false };
+    case 'estado': {
+      // Si tenía meta y ahora no (bajaron sus seguidores de 1.000), se recuerda cuál era para el aviso.
+      const mismaCuenta = estado.datos?.usuaria?.id === accion.estado?.usuaria?.id;
+      const antes = mismaCuenta ? estado.datos?.perfil?.objetivo : null;
+      const ahora = accion.estado?.perfil?.objetivo;
+      const metaQuitada = ahora ? null : antes ?? (mismaCuenta ? estado.metaQuitada : null);
+      return { ...estado, datos: accion.estado, sesionVencida: false, metaQuitada };
+    }
     case 'salio':
-      return { ...estado, datos: null, sesionVencida: false };
+      return { ...estado, datos: null, sesionVencida: false, metaQuitada: null };
     case 'avisoEntrada':
       return { ...estado, avisoEntrada: accion.aviso };
     case 'sesionVencida':
-      return { ...estado, datos: null, sesionVencida: true };
+      return { ...estado, datos: null, sesionVencida: true, metaQuitada: null };
     default:
       return estado;
   }

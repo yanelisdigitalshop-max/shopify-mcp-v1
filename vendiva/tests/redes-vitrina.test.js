@@ -19,10 +19,10 @@ const estado = async (c) => (await c.get('/api/estado')).json.estado;
 const movimientos = async (usuariaId) =>
   (await s.db.query("select bolsa, cantidad, motivo from movimientos_creditos where usuaria_id = $1 and motivo not in ('alta', 'renovacion') order by creado_en", [usuariaId])).rows;
 
-async function cuenta({ redes = ['tiktok', 'instagram', 'pinterest'], plan = 'gratis', objetivo = 'vender_mas' } = {}) {
+async function cuenta({ redes = ['tiktok', 'instagram', 'pinterest'], plan = 'gratis', objetivo = 'primeros_1000', seguidores = 340 } = {}) {
   const c = s.cliente();
   const usuariaId = (await c.post('/api/cuenta/registro', cuentaNueva())).json.estado.usuaria.id;
-  await c.patch('/api/perfil', { nicho: 'Cabello', seguidores: 340, modoGrabacion: 'sin_camara', objetivo, redes, onboardingCompleto: true });
+  await c.patch('/api/perfil', { nicho: 'Cabello', seguidores, modoGrabacion: 'sin_camara', objetivo, redes, onboardingCompleto: true });
   if (plan !== 'gratis') await s.db.query("update usuarias set plan = $2, periodo_creditos = '2000-01' where id = $1", [usuariaId, plan]);
   return { c, usuariaId };
 }
@@ -133,7 +133,7 @@ const calificacion = { estrellas: 3.8, resenas: 42, quejas: ['no_es_como_se_ve',
 
 test('Vitrina: solo Pro; los demás planes no reciben nada y el servidor no deja guardar', async () => {
   for (const plan of ['gratis', 'esencial', 'crecimiento']) {
-    const { c } = await cuenta({ plan, objetivo: 'subir_vitrina' });
+    const { c } = await cuenta({ plan, objetivo: 'subir_vitrina', seguidores: 1500 });
     const e = await estado(c);
     assert.deepEqual(e.vitrina, { disponible: false }, plan);
     const r = await c.post('/api/vitrina', calificacion);
