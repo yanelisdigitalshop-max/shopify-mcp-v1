@@ -149,6 +149,21 @@ export const OBJETIVOS = [
   { id: 'subir_vitrina', nombre: 'Subir la calificación de mi vitrina' },
 ];
 
+// Con menos de 1.000 seguidores solo "Llegar a mis primeros 1.000 seguidores" es posible:
+// vender exige estar en TikTok Shop, y el programa piloto y la vitrina exigen además
+// 1.000 seguidores. Con 1.000 o más, todas las metas están disponibles.
+const POR_QUE_NO_OBJETIVO = {
+  vender_mas: 'Para vender necesitas estar en TikTok Shop.',
+  programa_piloto: 'Pide 1.000 seguidores y estar en TikTok Shop.',
+  subir_vitrina: 'Pide 1.000 seguidores y estar en TikTok Shop.',
+};
+
+/** ¿Puede elegir esta meta con estos seguidores? -> { disponible, motivo } */
+export function objetivoDisponible(objetivoId, seguidores) {
+  if ((seguidores ?? 0) >= SEGUIDORES_PARA_AFILIADA || !POR_QUE_NO_OBJETIVO[objetivoId]) return { disponible: true, motivo: null };
+  return { disponible: false, motivo: POR_QUE_NO_OBJETIVO[objetivoId] };
+}
+
 export const REDES = [
   { id: 'tiktok', nombre: 'TikTok' },
   { id: 'instagram', nombre: 'Instagram' },

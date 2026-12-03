@@ -3,7 +3,7 @@
 
 import { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, RefreshCw, TriangleAlert, WifiOff, X } from 'lucide-react';
+import { Check, Lock, RefreshCw, TriangleAlert, WifiOff, X } from 'lucide-react';
 
 const FOCO = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700';
 
@@ -207,8 +207,31 @@ export function Hoja({ abierta, alCerrar, titulo, children }) {
   );
 }
 
-/** Opción grande para elegir una entre varias (o varias, con `multiple`). */
-export function Opcion({ activa, alElegir, titulo, detalle, icono: Icono, multiple = false }) {
+/**
+ * Opción grande para elegir una entre varias (o varias, con `multiple`).
+ * Con `bloqueada` no se puede elegir y muestra un candado con el `motivo`.
+ */
+export function Opcion({ activa, alElegir, titulo, detalle, icono: Icono, multiple = false, bloqueada = false, motivo }) {
+  if (bloqueada) {
+    return (
+      <button
+        type="button"
+        role={multiple ? 'checkbox' : 'radio'}
+        aria-checked={false}
+        aria-disabled="true"
+        disabled
+        className="flex w-full cursor-not-allowed items-center gap-4 rounded-2xl bg-stone-100 p-4 text-left ring-1 ring-inset ring-stone-200"
+      >
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-stone-200 text-stone-500">
+          <Lock className="h-6 w-6" aria-hidden="true" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-lg font-semibold leading-snug text-stone-500">{titulo}</span>
+          {motivo && <span className="mt-0.5 block text-base leading-snug text-stone-600">{motivo}</span>}
+        </span>
+      </button>
+    );
+  }
   return (
     <button
       type="button"

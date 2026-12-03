@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { Hand, Heart, ShieldCheck, Star, Target, TrendingUp, Users, Video } from 'lucide-react';
 import {
-  MODOS_GRABACION, NICHOS_SUGERIDOS, OBJETIVOS, PASOS_REGISTRO, REDES, SEGUIDORES_MAXIMO, nivelPara,
+  MODOS_GRABACION, NICHOS_SUGERIDOS, OBJETIVOS, PASOS_REGISTRO, REDES, SEGUIDORES_MAXIMO, nivelPara, objetivoDisponible,
 } from '../../shared/datos.js';
 import { Logo } from '../componentes/Logo.jsx';
 import { Stepper } from '../componentes/Stepper.jsx';
@@ -154,13 +154,24 @@ function PasoModo({ perfil, guardar }) {
 }
 
 function PasoObjetivo({ perfil, guardar }) {
-  const [objetivo, setObjetivo] = useState(perfil.objetivo);
+  // Las metas dependen de los seguidores que escribió en "Tu negocio".
+  const metas = OBJETIVOS.map((o) => ({ ...o, ...objetivoDisponible(o.id, perfil.seguidores) }));
+  // Si había elegido una meta que ya no puede (por ejemplo, volvió atrás y bajó sus seguidores), se quita.
+  const [objetivo, setObjetivo] = useState(perfil.objetivo && objetivoDisponible(perfil.objetivo, perfil.seguidores).disponible ? perfil.objetivo : null);
   return (
     <form className="flex flex-1 flex-col" noValidate onSubmit={(e) => { e.preventDefault(); guardar.ejecutar({ objetivo, onboardingPaso: 5 }); }}>
       <Encabezado titulo="¿Qué quieres lograr primero?" texto="Elige una meta. Vendiva te acompaña hacia ahí; el resultado depende de tu trabajo y de TikTok." />
       <div className="mt-6 space-y-3" role="radiogroup" aria-label="Tu objetivo">
-        {OBJETIVOS.map((o) => (
-          <Opcion key={o.id} activa={objetivo === o.id} alElegir={() => setObjetivo(o.id)} titulo={o.nombre} icono={ICONO_OBJETIVO[o.id]} />
+        {metas.map((o) => (
+          <Opcion
+            key={o.id}
+            activa={objetivo === o.id}
+            alElegir={() => setObjetivo(o.id)}
+            titulo={o.nombre}
+            icono={ICONO_OBJETIVO[o.id]}
+            bloqueada={!o.disponible}
+            motivo={o.motivo}
+          />
         ))}
       </div>
       <Pie accion={guardar} deshabilitado={!objetivo} />
