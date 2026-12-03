@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Check, FileText, LogOut, Mail, ShieldCheck, Trash2 } from 'lucide-react';
-import { MODOS_GRABACION, NEGOCIO, OBJETIVOS, PLANES, REDES, formatoNumero } from '../../shared/datos.js';
+import { MODOS_GRABACION, NEGOCIO, OBJETIVOS, PLANES, REDES, formatoNumero, objetivoDisponible } from '../../shared/datos.js';
 import { AvisoError, Boton, Campo, Hoja, Opcion, Tarjeta } from '../componentes/base.jsx';
 import { useAccion, useEstado } from '../estado/Estado.jsx';
 import { BotonAtras } from './Acceso.jsx';
@@ -120,12 +120,16 @@ export function Cuenta({ alVolver }) {
   const guardar = useAccion(acciones.guardarPerfil, { alExito: () => setGuardado(true) });
   const salir = useAccion(acciones.salir);
   const [borrar, setBorrar] = useState(false);
+  // Las metas dependen de sus seguidores, con la misma regla que el registro.
+  const metas = OBJETIVOS.map((o) => ({ ...o, ...objetivoDisponible(o.id, perfil.seguidores) }));
+  // Si la meta guardada ya no es posible (bajaron sus seguidores), se quita y se le pide otra.
+  const metaQuitada = perfil.objetivo && !objetivoDisponible(perfil.objetivo, perfil.seguidores).disponible ? OBJETIVOS.find((o) => o.id === perfil.objetivo) : null;
   const [f, setF] = useState({
     nombre: usuaria.nombre,
     telefono: usuaria.telefono,
     nicho: perfil.nicho ?? '',
     modoGrabacion: perfil.modoGrabacion,
-    objetivo: perfil.objetivo,
+    objetivo: metaQuitada ? null : perfil.objetivo,
     usuarioTiktok: perfil.usuarioTiktok ?? '',
     usuarioInstagram: perfil.usuarioInstagram ?? '',
     usuarioFacebook: perfil.usuarioFacebook ?? '',
@@ -183,9 +187,22 @@ export function Cuenta({ alVolver }) {
           </fieldset>
           <fieldset>
             <legend className="mb-2 text-base font-semibold text-stone-800">Mi objetivo</legend>
+            {!f.objetivo && metaQuitada && (
+              <p className="mb-3 rounded-2xl bg-amber-100 px-4 py-3 text-base leading-snug text-amber-950" role="status">
+                Tu meta «{metaQuitada.nombre}» ya no está disponible con {formatoNumero(perfil.seguidores)} seguidores. Elige otra para guardar tus cambios.
+              </p>
+            )}
             <div className="space-y-3" role="radiogroup">
-              {OBJETIVOS.map((o) => (
-                <Opcion key={o.id} activa={f.objetivo === o.id} alElegir={() => poner('objetivo', o.id)} titulo={o.nombre} icono={ICONO_OBJETIVO[o.id]} />
+              {metas.map((o) => (
+                <Opcion
+                  key={o.id}
+                  activa={f.objetivo === o.id}
+                  alElegir={() => poner('objetivo', o.id)}
+                  titulo={o.nombre}
+                  icono={ICONO_OBJETIVO[o.id]}
+                  bloqueada={!o.disponible}
+                  motivo={o.motivo}
+                />
               ))}
             </div>
           </fieldset>
@@ -235,7 +252,7 @@ export function Cuenta({ alVolver }) {
               Cambios guardados
             </p>
           )}
-          <Boton type="submit" cargando={guardar.cargando} textoCargando="Guardando…">
+          <Boton type="submit" cargando={guardar.cargando} textoCargando="Guardando…" disabled={!f.objetivo}>
             Guardar cambios
           </Boton>
         </div>
