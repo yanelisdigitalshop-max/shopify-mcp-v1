@@ -3,8 +3,9 @@ import { ErrorRunway } from '../server/fuentes/runway.js';
 
 export function crearRunwayFalso() {
   const llamadas = [];
+  const fotos = []; // fotos que se bajaron para mandarlas a Runway
   const tareas = new Map(); // id -> { estado, url, consultas }
-  const control = { lista: true, fallarCrear: null, resultado: 'listo', demoraMs: 0, siguienteUrl: 1 };
+  const control = { lista: true, fallarFoto: null, fallarCrear: null, resultado: 'listo', demoraMs: 0, siguienteUrl: 1 };
   let siguienteTarea = 1; // nunca se reinicia: cada tarea tiene su propio número
   const vigentes = new Set(); // enlaces que todavía sirven (los de Runway vencen)
   const enlace = () => {
@@ -17,6 +18,13 @@ export function crearRunwayFalso() {
     tareas,
     control,
     lista: () => control.lista,
+    fotos,
+    /** Como la real: baja la foto y la devuelve como data URI (aquí, sin bajar nada). */
+    async fotoParaVideo(url) {
+      fotos.push(url);
+      if (control.fallarFoto) throw control.fallarFoto;
+      return `data:image/jpeg;base64,${Buffer.from(`foto de ${url}`).toString('base64')}`;
+    },
     async crearVideo(p) {
       llamadas.push({ tipo: 'crear', ...p });
       if (control.demoraMs) await new Promise((ok) => setTimeout(ok, control.demoraMs));

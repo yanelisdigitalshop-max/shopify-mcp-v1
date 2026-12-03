@@ -37,7 +37,12 @@ const leerLlave = (env = process.env) => env.VENDIVA_RUNWAY_API_KEY?.trim() || n
 export const runwayConfigurado = (env = process.env) => Boolean(leerLlave(env));
 
 function traducir(estadoHttp, cuerpo) {
-  const detalle = `HTTP ${estadoHttp}${cuerpo ? `, ${String(cuerpo.error ?? cuerpo.message ?? JSON.stringify(cuerpo)).slice(0, 160)}` : ''}`;
+  // Para el registro del servidor: el error de Runway y, si vienen, los campos que rechazó (issues),
+  // por ejemplo [promptImage] cuando no acepta la foto.
+  const issues = Array.isArray(cuerpo?.issues)
+    ? ` [${cuerpo.issues.map((i) => `${(i.path ?? []).join('.')}: ${i.message ?? ''}`).join('; ')}]`
+    : '';
+  const detalle = `HTTP ${estadoHttp}${cuerpo ? `, ${String(cuerpo.error ?? cuerpo.message ?? JSON.stringify(cuerpo)).slice(0, 160)}${issues.slice(0, 400)}` : ''}`;
   if (estadoHttp === 401 || estadoHttp === 403) {
     return new ErrorRunway('RUNWAY_SIN_PERMISO', 'Los videos no están disponibles en este momento. Ya quedó anotado para revisarlo.', { detalle });
   }
@@ -133,6 +138,52 @@ export async function bajarArchivo(url, { pedir = fetch } = {}) {
   return pedir(url, { signal: AbortSignal.timeout(120000) });
 }
 
+// ── La foto del producto ──────────────────────────────────────────────────────
+//
+// Runway solo acepta una URL de imagen si el servidor de la foto cumple sus reglas: responde a
+// HEAD, manda Content-Type y Content-Length exactos y no redirige (si no, rechaza promptImage con
+// un 400). Las fotos que da FastMoss (s.500fd.com/...~tplv-...-resize-jpeg:800:800.jpeg) se
+// generan al momento y no las cumplen siempre. Por eso Vendiva baja la foto y se la manda a
+// Runway como data URI (base64), que Runway acepta hasta 5 MB. No se guarda en ningún lado.
+
+export const FOTO_MAXIMO_BYTES = 3_500_000; // en base64 crece 4/3: queda por debajo de los 5 MB de Runway
+const FOTO_ESPERA_MS = 20000;
+
+/** JPG, PNG o WebP según los primeros bytes (no se confía en la extensión ni en la cabecera). */
+export function tipoDeFoto(b) {
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (b.length >= 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+
+const fotoNoSirve = (mensaje, detalle, reintentable = false) => new ErrorRunway('RUNWAY_FOTO', mensaje, { reintentable, detalle });
+
+/** Baja la foto del producto y la devuelve como data URI para Runway. */
+export async function fotoComoDataUri(url, { pedir = fetch } = {}) {
+  if (typeof url !== 'string' || !/^https:\/\//.test(url)) {
+    throw fotoNoSirve('Este producto no tiene una foto que se pueda usar para el video.', 'la foto no es https');
+  }
+  let r;
+  try {
+    r = await pedir(url, { redirect: 'follow', headers: { Accept: 'image/jpeg,image/png,image/webp,image/*;q=0.8' }, signal: AbortSignal.timeout(FOTO_ESPERA_MS) });
+  } catch (err) {
+    throw fotoNoSirve('No pudimos descargar la foto del producto. Intenta de nuevo en un momento.', `bajar la foto: ${String(err?.cause?.code ?? err?.name ?? err).slice(0, 80)}`, true);
+  }
+  if (!r.ok) {
+    throw fotoNoSirve('No pudimos descargar la foto del producto. Intenta de nuevo en un momento.', `bajar la foto: HTTP ${r.status}`, r.status >= 500 || r.status === 429);
+  }
+  const bytes = Buffer.from(await r.arrayBuffer());
+  if (bytes.length > FOTO_MAXIMO_BYTES) {
+    throw fotoNoSirve('La foto del producto es demasiado grande para crear el video.', `foto de ${bytes.length} bytes`);
+  }
+  const tipo = tipoDeFoto(bytes);
+  if (!tipo) {
+    throw fotoNoSirve('La foto del producto no está en un formato que acepte el servicio de video (JPG, PNG o WebP).', `foto de tipo ${r.headers.get('content-type') ?? 'desconocido'}`);
+  }
+  return `data:${tipo};base64,${bytes.toString('base64')}`;
+}
+
 /** La fuente real. Las pruebas pasan otra con la misma forma, que no llama a nadie. */
 export const runwayReal = {
   lista: () => runwayConfigurado(),
@@ -140,4 +191,5 @@ export const runwayReal = {
   consultarVideo: (id) => consultarVideo(id),
   cancelarVideo: (id) => cancelarVideo(id),
   bajarArchivo: (url) => bajarArchivo(url),
+  fotoParaVideo: (url) => fotoComoDataUri(url),
 };

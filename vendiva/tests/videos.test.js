@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { levantar, cuentaNueva } from './ayuda.js';
 import { crearIaFalsa } from './ia-falsa.js';
 import { crearRunwayFalso, errorRunwayOcupado } from './runway-falso.js';
+import { ErrorRunway } from '../server/fuentes/runway.js';
 import { crearFastmossFalso } from './fastmoss-falso.js';
 import { revisarVideos } from '../server/servicios/videos.js';
 import { ErrorIA } from '../server/ia/claude.js';
@@ -23,7 +24,8 @@ beforeEach(() => {
   ia.llamadas.length = 0;
   rw.llamadas.length = 0;
   iaRespuesta = null;
-  Object.assign(rw.control, { lista: true, fallarCrear: null, resultado: 'listo', demoraMs: 0 });
+  rw.fotos.length = 0;
+  Object.assign(rw.control, { lista: true, fallarFoto: null, fallarCrear: null, resultado: 'listo', demoraMs: 0 });
 });
 
 /** Cuenta con un producto guardado desde el buscador (trae la foto de FastMoss). */
@@ -69,9 +71,13 @@ test('Gratis: el video gratis de 10 s, con aviso confirmado; no gasta créditos'
   assert.equal(r.json.estado.creditos.videoGratis.disponible, false);
   assert.deepEqual(await movimientos(usuariaId), [], 'ningún crédito se movió');
 
-  // Una sola llamada a Runway, desde la foto, vertical, 10 s.
+  // Una sola llamada a Runway, desde la foto, vertical, 10 s. La foto de FastMoss se baja y va
+  // como data URI (Runway no acepta el enlace de FastMoss tal cual).
   const [l] = rw.llamadas;
-  assert.deepEqual([l.tipo, l.imagen, l.segundos], ['crear', 'https://s.500fd.com/tt_product/foto0.jpeg', 10]);
+  assert.deepEqual(rw.fotos, ['https://s.500fd.com/tt_product/foto0.jpeg'], 'se bajó la foto del producto');
+  assert.deepEqual([l.tipo, l.segundos], ['crear', 10]);
+  assert.equal(l.imagen, `data:image/jpeg;base64,${Buffer.from('foto de https://s.500fd.com/tt_product/foto0.jpeg').toString('base64')}`);
+  assert.ok(!l.imagen.startsWith('https://'), 'a Runway no le llega el enlace de FastMoss');
   assert.match(l.prompt, /No faces/);
   assert.equal(rw.llamadas.length, 1);
 
@@ -191,6 +197,27 @@ test('planes de pago: 20 créditos de video cada uno; sin video gratis; frena en
   assert.equal(sexto.estado, 402, 'video frena en cero también en pago');
   assert.equal(rw.llamadas.filter((l) => l.tipo === 'crear').length, 5);
   assert.equal((await movimientos(usuariaId)).reduce((n, m) => n + m.cantidad, 0), -100);
+});
+
+test('si no se puede bajar la foto del producto, no se llama a Claude ni a Runway y el video gratis sigue disponible', async () => {
+  const { c, usuariaId, productoId } = await conProducto();
+  rw.control.fallarFoto = new ErrorRunway('RUNWAY_FOTO', 'La foto del producto no está en un formato que acepte el servicio de video (JPG, PNG o WebP).', { detalle: 'foto de tipo image/gif' });
+  const llamadasIA = ia.llamadas.length;
+  const r = await crear(c, productoId, { tipo: 'corto', indice: 1, costoAceptado: 0 });
+  assert.equal(r.estado, 422);
+  assert.equal(r.json.error.codigo, 'RUNWAY_FOTO');
+  assert.equal(r.json.error.mensaje, 'La foto del producto no está en un formato que acepte el servicio de video (JPG, PNG o WebP). Tu video gratis del mes sigue disponible.');
+  assert.equal(ia.llamadas.length, llamadasIA, 'no se gastó en Claude');
+  assert.equal(rw.llamadas.filter((x) => x.tipo === 'crear').length, 0, 'ni en Runway');
+  const e = await estado(c);
+  assert.equal(e.creditos.videoGratis.disponible, true);
+  assert.deepEqual(await movimientos(usuariaId), []);
+
+  // Si fue un corte de red al bajarla, se puede reintentar (503).
+  rw.control.fallarFoto = new ErrorRunway('RUNWAY_FOTO', 'No pudimos descargar la foto del producto. Intenta de nuevo en un momento.', { reintentable: true });
+  const r2 = await crear(c, productoId, { tipo: 'corto', indice: 1, costoAceptado: 0 });
+  assert.equal(r2.estado, 503);
+  assert.equal((await estado(c)).creditos.videoGratis.disponible, true);
 });
 
 test('si Runway falla al crear, no se cobra: vuelve el crédito o el video gratis', async () => {

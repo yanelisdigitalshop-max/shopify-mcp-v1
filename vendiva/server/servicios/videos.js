@@ -95,21 +95,24 @@ export async function crearVideo({ db, ia, runway, reloj, usuariaId, productoId,
       return { producto, perfil, gratis };
     });
 
-    // 2. Claude escribe el prompt y el guion; 3. se le pide el video a Runway (una vez).
+    // 2. Se baja la foto del producto (Runway no acepta el enlace de FastMoss tal cual);
+    // 3. Claude escribe el prompt y el guion; 4. se le pide el video a Runway (una vez).
     try {
+      const foto = await runway.fotoParaVideo(pedido.producto.imagen_url);
       const plan = await generarPlanVideo(ia, { perfil: pedido.perfil, producto: pedido.producto, tipo, indice, segundos: DURACION_VIDEO_SEGUNDOS, ahora: reloj() });
       await db.query('update videos set prompt = $2, guion = $3::jsonb, actualizado_en = now() where id = $1', [
         id,
         plan.contenido.prompt,
         JSON.stringify({ titulo: plan.contenido.titulo, conCamara: plan.contenido.conCamara, sinCamara: plan.contenido.sinCamara, textoEnPantalla: plan.contenido.textoEnPantalla }),
       ]);
-      const { tareaId } = await runway.crearVideo({ imagen: pedido.producto.imagen_url, prompt: plan.contenido.prompt, segundos: DURACION_VIDEO_SEGUNDOS });
+      const { tareaId } = await runway.crearVideo({ imagen: foto, prompt: plan.contenido.prompt, segundos: DURACION_VIDEO_SEGUNDOS });
       await db.query("update videos set estado = 'procesando', tarea_id = $2, actualizado_en = now() where id = $1", [id, tareaId]);
     } catch (err) {
       console.error(`[video] crear falló: ${err.codigo ?? err.name}${err.detalle ? ` — ${err.detalle}` : ''}`);
       await anular(db, { id }, err.message ?? 'falló');
       if (err instanceof ErrorRunway) {
-        throw new ErrorApp(err.codigo === 'RUNWAY_PETICION' ? 422 : 503, err.codigo, `${err.message} ${sinCargo(pedido.gratis)}`);
+        const deLaFoto = err.codigo === 'RUNWAY_PETICION' || (err.codigo === 'RUNWAY_FOTO' && !err.reintentable);
+        throw new ErrorApp(deLaFoto ? 422 : 503, err.codigo, `${err.message} ${sinCargo(pedido.gratis)}`);
       }
       const e = traducirErrorIA(err, false);
       throw new ErrorApp(e.estado, e.codigo, `${e.message} ${sinCargo(pedido.gratis)}`);
