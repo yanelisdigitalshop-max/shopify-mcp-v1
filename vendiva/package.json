@@ -16,7 +16,8 @@
     "test": "node --test --test-concurrency=1 \"tests/*.test.js\"",
     "cuenta:revisores": "node --env-file-if-exists=.env server/scripts/cuenta-revisores.js",
     "app:preparar": "node --env-file-if-exists=.env server/scripts/preparar-app.js",
-    "respaldo": "node --env-file-if-exists=.env server/scripts/respaldo.js"
+    "respaldo": "node --env-file-if-exists=.env server/scripts/respaldo.js",
+    "creditos:prueba": "node --env-file-if-exists=.env server/scripts/creditos-prueba.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.7.0",

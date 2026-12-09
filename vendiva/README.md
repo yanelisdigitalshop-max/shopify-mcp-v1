@@ -68,6 +68,16 @@ VENDIVA_TEST_DATABASE_URL=postgres://usuario:clave@localhost:5432/vendiva_prueba
 
 Esa base se vacía en cada corrida: usar una dedicada solo a pruebas.
 
+### Créditos de prueba (solo en la computadora)
+
+Para probar videos y voces sin comprar nada en Stripe. Primero se cierra la app (Ctrl + C) y luego:
+
+```bash
+npm run creditos:prueba
+```
+
+Si hay más de una cuenta, se escribe el correo: `npm run creditos:prueba -- tucorreo@ejemplo.com`. Le pone a esa cuenta 100 créditos de video (como de paquete) y 100 de texto, y le devuelve el video gratis y las voces de IA del mes; queda anotado como `prueba_local`. **Se niega** en producción, con una base que no está en la computadora y mientras la app está abierta (`server/scripts/creditos-prueba.js`).
+
 ## Producción
 
 ```bash
