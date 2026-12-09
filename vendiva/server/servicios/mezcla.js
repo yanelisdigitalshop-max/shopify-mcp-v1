@@ -4,9 +4,10 @@
 // en cuanto termina: el video NO se guarda en el servidor.
 // - La imagen no se vuelve a procesar (-c:v copy): es rápido y no pierde calidad.
 // - La voz se pasa a AAC. Si dura menos que el video, el final queda en silencio;
-//   si dura más, se corta donde termina el video.
+//   si dura más, el video se alarga con su última imagen (hasta 10 s) para que la voz
+//   termine completa (en ese caso la imagen sí se vuelve a procesar).
 
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,6 +18,20 @@ import { ErrorApp } from '../errores.js';
 
 const BINARIO = process.env.VENDIVA_FFMPEG || 'ffmpeg';
 const ESPERA_MS = 60000;
+const SONDA = process.env.VENDIVA_FFPROBE || 'ffprobe';
+// Si la voz dura más que el video, el video se alarga con su última imagen hasta que la voz
+// termine (como mucho estos segundos), para que la voz no quede cortada.
+const ALARGAR_MAXIMO_S = 10;
+
+/** Cuánto dura un archivo de audio o video, en segundos (null si no se puede saber). */
+function duracionDe(ruta) {
+  return new Promise((ok) => {
+    execFile(SONDA, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', ruta], { timeout: 20000 }, (err, salida) => {
+      const n = Number(String(salida ?? '').trim());
+      ok(err || !Number.isFinite(n) || n <= 0 ? null : n);
+    });
+  });
+}
 
 const EXTENSIONES = {
   'audio/mpeg': 'mp3',
@@ -75,6 +90,25 @@ export async function mezclarVozConVideo({ video, rutaVideo = null, audio, mime 
     const salida = path.join(carpeta, 'final.mp4');
     if (!rutaVideo) await pipeline(Readable.fromWeb(video), createWriteStream(entradaVideo));
     await fs.writeFile(entradaVoz, audio);
+    const [segVideo, segVoz] = await Promise.all([duracionDe(entradaVideo), duracionDe(entradaVoz)]);
+    const extra = segVideo && segVoz && segVoz > segVideo + 0.05 ? Math.min(segVoz - segVideo + 0.3, ALARGAR_MAXIMO_S) : 0;
+    if (extra > 0) {
+      // La voz es más larga: la última imagen se queda quieta hasta que termine de hablar.
+      await correr([
+        '-v', 'error', '-y',
+        '-i', entradaVideo,
+        '-i', entradaVoz,
+        '-filter_complex', `[0:v]tpad=stop_mode=clone:stop_duration=${extra.toFixed(2)}[v]`,
+        '-map', '[v]', '-map', '1:a:0',
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-b:a', '128k',
+        '-shortest', // tope: si la voz pasa de los 10 s extra, se corta ahí
+        '-movflags', '+faststart',
+        salida,
+      ]);
+      const { size } = await fs.stat(salida);
+      return { ruta: salida, tamano: size, limpiar };
+    }
     await correr([
       '-v', 'error', '-y',
       '-i', entradaVideo,

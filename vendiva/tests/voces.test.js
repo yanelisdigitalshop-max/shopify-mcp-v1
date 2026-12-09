@@ -282,3 +282,57 @@ test('quitar la voz: el video vuelve a quedar sin sonido', async () => {
   assert.equal(r.estado, 200);
   assert.equal(r.json.estado.videos[productoId].corto[0].voz, null);
 });
+
+// ── Que la voz no quede cortada (prueba real del 9 dic 2026) ─────────────────────
+
+test('narración de la voz de IA: no pasa de lo que cabe en el video y corta en una frase completa', () => {
+  const corta = { sinCamara: [{ seEscucha: 'Mira este sérum.' }, { seEscucha: 'Deja la piel brillante.' }] };
+  assert.equal(narracionDe(corta, { segundos: 20 }), 'Mira este sérum. Deja la piel brillante.', 'si cabe, queda igual');
+
+  const frase = (n) => `${Array.from({ length: 9 }, (_, i) => `palabra${n}${i}`).join(' ')}.`; // 9 palabras
+  const larga = { sinCamara: Array.from({ length: 8 }, (_, i) => ({ seEscucha: frase(i) })) }; // 72 palabras
+  const en20 = narracionDe(larga, { segundos: 20 });
+  assert.equal(en20.split(/\s+/).length, 36, '20 s caben 44 palabras: 4 frases completas de 9');
+  assert.ok(en20.endsWith('.'));
+  assert.equal(narracionDe(larga, { segundos: 10 }).split(/\s+/).length, 18, '10 s caben 22 palabras: 2 frases completas');
+
+  const unaSola = { sinCamara: [{ seEscucha: `${Array.from({ length: 60 }, (_, i) => `p${i}`).join(' ')}.` }] };
+  const cortada = narracionDe(unaSola, { segundos: 10 });
+  assert.equal(cortada.split(/\s+/).length, 22, 'si ni una frase cabe, se cortan las palabras de más');
+  assert.ok(cortada.endsWith('.'));
+});
+
+test('al descargar con una voz más larga que el video, la última imagen se queda hasta que la voz termina', async () => {
+  const { c, videoId } = await videoListo();
+  rw.control.archivo = videoSinSonido(2); // 2 clips de 2 s = video de 4 s
+  try {
+    await subirGrabacion(c, videoId, audio(7, 'm4a'), 'audio/mp4'); // voz de 7 s
+    let final = revisarMp4(Buffer.from(await (await bajar(c, videoId)).arrayBuffer()));
+    assert.deepEqual(final.tiposDeStream.sort(), ['audio', 'video']);
+    assert.ok(final.duracion > 6.9 && final.duracion < 7.6, `la voz de 7 s queda completa: ${final.duracion} s`);
+
+    // Con tope: nunca más de 10 s extra.
+    await subirGrabacion(c, videoId, audio(20, 'm4a'), 'audio/mp4');
+    final = revisarMp4(Buffer.from(await (await bajar(c, videoId)).arrayBuffer()));
+    assert.ok(final.duracion > 13.5 && final.duracion < 14.6, `como mucho 10 s más que el video: ${final.duracion} s`);
+  } finally {
+    rw.control.archivo = null;
+  }
+});
+
+test('la voz se puede pedir por partes (para que al adelantar el video la voz siga alineada)', async () => {
+  const { c, videoId } = await videoListo();
+  const grabada = audio(3, 'm4a');
+  await subirGrabacion(c, videoId, grabada, 'audio/mp4');
+  const url = `${s.base}/api/videos/${videoId}/voz`;
+  const todo = await fetch(url, { headers: { cookie: c.cookie } });
+  assert.equal(todo.status, 200);
+  assert.equal(todo.headers.get('accept-ranges'), 'bytes');
+  assert.equal((await todo.arrayBuffer()).byteLength, grabada.length);
+  const parte = await fetch(url, { headers: { cookie: c.cookie, range: 'bytes=100-199' } });
+  assert.equal(parte.status, 206);
+  assert.equal(parte.headers.get('content-range'), `bytes 100-199/${grabada.length}`);
+  assert.deepEqual(Buffer.from(await parte.arrayBuffer()), grabada.subarray(100, 200));
+  const fuera = await fetch(url, { headers: { cookie: c.cookie, range: `bytes=${grabada.length + 10}-` } });
+  assert.equal(fuera.status, 416);
+});

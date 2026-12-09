@@ -63,8 +63,26 @@ export function rutasVideos({ db, reloj, ia, runway, voz }) {
 
   r.get('/videos/:id/voz', exigirSesion, async (req, res) => {
     const { audio, mime } = await audioDeVoz(db, { usuariaId: req.usuariaId, videoId: idDeVideo(req) });
-    res.set({ 'Content-Type': mime, 'Content-Length': String(audio.length) });
-    res.send(Buffer.from(audio));
+    const bytes = Buffer.from(audio);
+    // Por partes (Range): sin esto el navegador no puede saltar a otro punto de la voz
+    // y, al adelantar el video, la voz se desalinea.
+    res.set({ 'Content-Type': mime, 'Accept-Ranges': 'bytes' });
+    const rango = /^bytes=(\d*)-(\d*)$/.exec(req.get('range') ?? '');
+    if (rango && (rango[1] || rango[2])) {
+      let inicio = rango[1] ? Number(rango[1]) : bytes.length - Number(rango[2]);
+      let fin = rango[1] && rango[2] ? Number(rango[2]) : bytes.length - 1;
+      inicio = Math.max(0, inicio);
+      fin = Math.min(fin, bytes.length - 1);
+      if (inicio > fin) {
+        res.status(416).set('Content-Range', `bytes */${bytes.length}`).end();
+        return;
+      }
+      res.status(206).set({ 'Content-Range': `bytes ${inicio}-${fin}/${bytes.length}`, 'Content-Length': String(fin - inicio + 1) });
+      res.end(bytes.subarray(inicio, fin + 1));
+      return;
+    }
+    res.set('Content-Length', String(bytes.length));
+    res.end(bytes);
   });
 
   r.delete('/videos/:id/voz', exigirSesion, async (req, res) => {

@@ -38,6 +38,7 @@ test('las reglas del prompt: solo el producto, cámara simple, etiqueta de frent
     assert.match(pedido, /La etiqueta DE FRENTE a la cámara y entera en el cuadro\. Sin primer plano extremo sobre las letras/);
     assert.match(pedido, /NADA de abrir el frasco: la tapa puesta, la bomba o el gotero sin tocar/);
     assert.match(pedido, /No escribas palabras como hands, fingers, person, skin, face, open, pump o cap, ni siquiera para negarlas/);
+    assert.match(pedido, /Lo que se DICE tiene que caber en 10 segundos hablando con calma: sumando todos los momentos, como máximo 22 palabras en .{1,3}seEscucha.{1,3} y como máximo 22 palabras en .{1,3}dices/);
     assert.doesNotMatch(pedido, /como mucho se ven manos/);
     assert.doesNotMatch(pedido, /unas manos lo usan/);
   }

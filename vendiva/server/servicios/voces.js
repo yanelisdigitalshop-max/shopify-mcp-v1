@@ -12,7 +12,7 @@
 //   - Al cambiar la voz, el video vuelve a quedar "sin descargar" (el archivo nuevo trae la voz).
 
 import crypto from 'node:crypto';
-import { MOTOR_VOZ } from '../../shared/datos.js';
+import { MOTOR_VOZ, PALABRAS_VOZ_POR_10_S } from '../../shared/datos.js';
 import { ErrorApp, noEncontrado, sinSesion } from '../errores.js';
 import { ErrorVoz } from '../fuentes/elevenlabs.js';
 import { unaALaVez } from './creaciones.js';
@@ -30,14 +30,28 @@ export const AUDIO_MAXIMO_BYTES = 3 * 1024 * 1024;
 const AUDIO_MINIMO_BYTES = 1000;
 
 /** El texto que narra la IA: lo que "se escucha" en el guion sin cámara (voz encima del video). */
-export function narracionDe(guion) {
+export function narracionDe(guion, { segundos = null } = {}) {
   const partes = (guion?.sinCamara ?? []).map((p) => String(p.seEscucha ?? '').trim()).filter(Boolean);
-  return partes
+  const texto = partes
     .join(' ')
     .replace(/\[[^\]]*\]/g, '') // nada de [marcas] entre corchetes
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 600);
+  if (!segundos) return texto;
+  // Que la voz quepa en el video: hasta las palabras que caben, cortando en una frase completa.
+  const max = Math.round((segundos / 10) * PALABRAS_VOZ_POR_10_S);
+  const contar = (t) => t.split(/\s+/).filter(Boolean).length;
+  if (contar(texto) <= max) return texto;
+  const frases = texto.match(/[^.!?…]+[.!?…]+["»”)]*\s*|[^.!?…]+$/g) ?? [texto];
+  let salida = '';
+  for (const f of frases) {
+    if (contar(salida + f) > max) break;
+    salida += f;
+  }
+  // Si ni la primera frase cabe, se cortan las palabras que sobran.
+  if (!salida.trim()) salida = `${texto.split(/\s+/).slice(0, max).join(' ').replace(/[,;:]$/, '')}.`;
+  return salida.trim();
 }
 
 async function videoListoDe(t, usuariaId, videoId, { bloquear = false } = {}) {
@@ -93,7 +107,7 @@ export async function crearVozIA({ db, voz, reloj, usuariaId, videoId, costoAcep
       if (!fila) throw sinSesion();
       const usuaria = await renovarSiToca(t, fila, reloj());
       const video = await videoListoDe(t, usuariaId, videoId);
-      const texto = narracionDe(video.guion);
+      const texto = narracionDe(video.guion, { segundos: video.duracion });
       if (!texto) throw new ErrorApp(422, 'SIN_GUION', 'Este video no tiene guion para narrar. Graba tu voz o crea el video otra vez.');
 
       const pago = pagoVozIA(usuaria);
