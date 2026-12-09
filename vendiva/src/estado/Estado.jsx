@@ -202,12 +202,13 @@ export function ProveedorEstado({ children }) {
     return alVolverALaApp(() => acciones.refrescar());
   }, [conSesion, acciones]);
 
-  // Mientras haya un video creándose, se revisa cada 10 segundos (aunque ella esté en otra pestaña de la app).
+  // Mientras haya un video creándose (o recién hecho y guardándose en el almacén), se revisa cada
+  // 10 segundos (aunque ella esté en otra pestaña de la app).
   const hayVideoEnCurso = useMemo(() => {
     const videos = estado.datos?.videos;
     if (!videos) return false;
     return Object.values(videos).some((porTipo) =>
-      Object.values(porTipo).some((lista) => lista.some((v) => v && (v.estado === 'preparando' || v.estado === 'procesando'))),
+      Object.values(porTipo).some((lista) => lista.some((v) => v && (v.estado === 'preparando' || v.estado === 'procesando' || v.guardando))),
     );
   }, [estado.datos]);
   useEffect(() => {

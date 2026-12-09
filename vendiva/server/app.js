@@ -17,6 +17,7 @@ import { fastmossReal } from './fuentes/fastmoss.js';
 import { runwayReal } from './fuentes/runway.js';
 import { rutasVideos } from './rutas/videos.js';
 import { vozReal } from './fuentes/elevenlabs.js';
+import { almacenReal } from './fuentes/almacen.js';
 import { rutasPublicaciones } from './rutas/publicaciones.js';
 import { rutasRedesVitrina } from './rutas/redes-vitrina.js';
 import { rutasPagos, webhookStripe } from './rutas/pagos.js';
@@ -61,7 +62,7 @@ function protegerCambios(config) {
   };
 }
 
-export function crearApp({ db, config, reloj = () => new Date(), ia = iaReal, fastmoss = fastmossReal, runway = runwayReal, voz = vozReal, stripe = stripeReal, fcm = fcmReal }) {
+export function crearApp({ db, config, reloj = () => new Date(), ia = iaReal, fastmoss = fastmossReal, runway = runwayReal, voz = vozReal, stripe = stripeReal, fcm = fcmReal, almacen = almacenReal }) {
   // Parte 7: el modo de pagos ('apagado' | 'prueba' | 'real') que se muestra en la app.
   ponerModoPagos(stripe.lista() ? stripe.modo() : 'apagado');
   const app = express();
@@ -129,6 +130,7 @@ export function crearApp({ db, config, reloj = () => new Date(), ia = iaReal, fa
       fastmoss: config.fastmoss.llaveConfigurada ? 'llave puesta' : 'falta la llave',
       runway: config.runway.llaveConfigurada ? 'llave puesta' : 'falta la llave',
       elevenlabs: config.elevenlabs.llaveConfigurada ? 'llave puesta' : 'falta la llave',
+      almacenVideos: almacen.lista() ? 'conectado' : 'falta conectarlo',
       // Parte 7: nunca la llave; solo si está y en qué modo.
       stripe: config.pagos.llaveConfigurada ? `llave puesta (modo ${config.pagos.modo})` : 'falta la llave',
       stripeWebhook: config.pagos.webhookConfigurado ? 'secreto puesto' : 'falta el secreto',
@@ -144,7 +146,7 @@ export function crearApp({ db, config, reloj = () => new Date(), ia = iaReal, fa
   api.use(express.json({ limit: '100kb' }));
   api.use(cargarSesion(db, config));
 
-  const contexto = { db, config, reloj, ia, fastmoss, runway, voz, stripe, fcm };
+  const contexto = { db, config, reloj, ia, fastmoss, runway, voz, stripe, fcm, almacen };
   api.use(rutasCuenta(contexto));
   api.use(rutasPerfil(contexto));
   api.use(rutasProductos(contexto));

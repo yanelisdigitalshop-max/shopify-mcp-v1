@@ -14,7 +14,7 @@ import { ErrorApp, sinSesion } from '../errores.js';
 import { ErrorStripe } from '../fuentes/stripe.js';
 import { tieneSuscripcion } from './pagos.js';
 
-export async function borrarCuenta({ db, stripe, usuariaId }) {
+export async function borrarCuenta({ db, stripe, almacen = null, usuariaId }) {
   const u = (await db.query('select * from usuarias where id = $1', [usuariaId])).rows[0];
   if (!u) throw sinSesion();
 
@@ -35,6 +35,14 @@ export async function borrarCuenta({ db, stripe, usuariaId }) {
   if (u.stripe_cliente_id && stripe.lista()) {
     await stripe.borrarCliente(u.stripe_cliente_id).catch((err) => {
       console.error(`[cuenta] no se pudo borrar el cliente de Stripe ${u.stripe_cliente_id}: ${err instanceof ErrorStripe ? err.codigo : err.message}`);
+    });
+  }
+
+  // Sus videos guardados en el almacén también se borran. Si el almacén falla, la cuenta se borra
+  // igual y queda anotado para borrarlos a mano (no se deja a la usuaria con su cuenta sin borrar).
+  if (almacen?.lista()) {
+    await almacen.borrarPrefijo(`videos/${usuariaId}/`).catch((err) => {
+      console.error(`[cuenta] no se pudieron borrar los videos guardados de ${usuariaId} (borrar a mano «videos/${usuariaId}/»): ${err.codigo ?? err.message}`);
     });
   }
 

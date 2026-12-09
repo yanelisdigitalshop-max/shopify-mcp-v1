@@ -26,7 +26,10 @@ export function productoPublico(p) {
 }
 
 /** Un video con IA, tal como lo ve la usuaria (sin el enlace de Runway: se pide fresco al verlo). */
-export function videoPublico(v, voz = null) {
+/** Cuántas veces se intenta guardar un video en el almacén antes de dejarlo (se sigue viendo desde Runway). */
+export const GUARDAR_INTENTOS = 5;
+
+export function videoPublico(v, voz = null, { almacenConectado = false } = {}) {
   return {
     id: v.id,
     productoId: v.producto_id,
@@ -44,6 +47,10 @@ export function videoPublico(v, voz = null) {
       : null,
     // Los videos de 20 s del plan Gratis se hacen con 2 clips de Runway unidos en uno.
     clips: Array.isArray(v.clips) && v.clips.length ? v.clips.length : 1,
+    // Guardado en el almacén propio: ya no depende de Runway (no se pierde).
+    guardado: Boolean(v.archivo_clave),
+    // Listo y todavía guardándose (unos segundos): la app sigue revisando hasta que quede guardado.
+    guardando: almacenConectado && v.estado === 'listo' && !v.archivo_clave && !v.archivo_falla && (v.archivo_intentos ?? 0) < GUARDAR_INTENTOS,
     prompt: v.prompt,
     falla: v.estado === 'fallido' ? v.falla : null,
     // La voz del video (los de Runway salen sin sonido): la de ella o la de IA.
@@ -63,7 +70,8 @@ export async function anotarHistorial(t, usuariaId, tipo, detalle = {}) {
   ]);
 }
 
-export async function construirEstado(db, usuariaId, ahora = new Date()) {
+export async function construirEstado(db, usuariaId, ahora = new Date(), { almacen = null } = {}) {
+  const almacenConectado = Boolean(almacen?.lista());
   return db.tx(async (t) => {
     const { rows } = await t.query('select * from usuarias where id = $1 for update', [usuariaId]);
     if (!rows[0]) throw sinSesion();
@@ -134,7 +142,7 @@ export async function construirEstado(db, usuariaId, ahora = new Date()) {
     for (const v of ultimosVideos) {
       if (!productos.some((p) => p.id === v.producto_id)) continue;
       const porProducto = (videos[v.producto_id] ??= { corto: [null, null, null], desde_foto: [null, null, null] });
-      porProducto[v.tipo][v.indice - 1] = videoPublico(v, voces.get(v.id));
+      porProducto[v.tipo][v.indice - 1] = videoPublico(v, voces.get(v.id), { almacenConectado });
     }
 
     // Buscador: la última búsqueda con FastMoss, con los productos que ya guardó.

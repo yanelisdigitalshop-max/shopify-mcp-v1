@@ -10,9 +10,10 @@
 //     plano lo recoge cuando está listo. Ella puede salir y volver.
 //   - Si algo falla (la IA, Runway, o tarda demasiado) se devuelven los créditos o el
 //     video gratis.
-//   - Se guarda solo el ENLACE que da Runway (vence en 24 a 48 horas); al verlo se pide
-//     uno nuevo si hace falta. El archivo no se guarda en el servidor de Vendiva: al
-//     descargarlo pasa directo de Runway al teléfono de ella.
+//   - En cuanto el video está listo se GUARDA en el almacén propio (bucket de Railway, ver
+//     server/fuentes/almacen.js) y desde entonces se ve y se descarga desde ahí: Runway borra
+//     los suyos al poco tiempo. Mientras no esté guardado (o sin almacén conectado), se usa el
+//     enlace de Runway como antes (vence en 24 a 48 horas; se pide uno nuevo si hace falta).
 
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -29,7 +30,7 @@ import { ErrorIA } from '../ia/claude.js';
 import { generarPlanVideo } from '../ia/guionista.js';
 import { traducirErrorIA, unaALaVez } from './creaciones.js';
 import { cobrar, devolverPorReferencia, renovarSiToca } from './creditos.js';
-import { anotarHistorial, videoPublico } from './estado.js';
+import { GUARDAR_INTENTOS, anotarHistorial, videoPublico } from './estado.js';
 
 const ESPERA_MAXIMA_MIN = 30; // si Runway no termina en 30 minutos, se da por fallido y se devuelve
 const PREPARANDO_MAXIMO_MIN = 10;
@@ -285,6 +286,8 @@ export function iniciarRevisorVideos(contexto, cadaMs = 10000) {
     ocupado = true;
     try {
       await revisarVideos(contexto);
+      // Guarda en el almacén los videos listos (también los que ya existían antes de esto).
+      await guardarVideos(contexto);
     } catch (err) {
       console.error('[video] revisor:', err.message);
     } finally {
@@ -317,6 +320,62 @@ export async function enlaceVideo({ db, runway, reloj, usuariaId, videoId, forza
     return r.url;
   } catch {
     throw videoVencido();
+  }
+}
+
+// ── Guardar los videos en el almacén propio ──────────────────────────────────────
+
+export const claveDeVideo = (v) => `videos/${v.usuaria_id}/${v.id}.mp4`;
+
+/**
+ * Guarda en el almacén los videos listos que todavía no están guardados (unos pocos por vuelta).
+ * Los de 2 clips se guardan ya unidos. Si Runway ya borró el video, se anota y no se insiste.
+ */
+export async function guardarVideos({ db, runway, almacen, reloj = () => new Date(), limite = 3 }) {
+  if (!almacen?.lista()) return 0;
+  const { rows } = await db.query(
+    `select * from videos where estado = 'listo' and archivo_clave is null and archivo_falla is null and archivo_intentos < $1
+      order by actualizado_en limit $2`,
+    [GUARDAR_INTENTOS, limite],
+  );
+  let guardados = 0;
+  for (const v of rows) {
+    try {
+      const d = await abrirDescargaDeRunway({ db, runway, reloj, usuariaId: v.usuaria_id, videoId: v.id });
+      const bytes = d.unido ? await fs.readFile(d.unido.ruta) : Buffer.from(await d.archivo.arrayBuffer());
+      if (!bytes.length) throw new Error('el video llegó vacío');
+      const clave = claveDeVideo(v);
+      await almacen.subir(clave, bytes, 'video/mp4');
+      await db.query('update videos set archivo_clave = $2, archivo_bytes = $3, archivado_en = $4 where id = $1', [v.id, clave, bytes.length, reloj()]);
+      guardados++;
+    } catch (err) {
+      if (err?.codigo === 'VIDEO_VENCIDO') {
+        console.error(`[video] no se pudo guardar ${v.id}: Runway ya lo había borrado`);
+        await db.query("update videos set archivo_falla = 'Runway ya lo había borrado' where id = $1", [v.id]);
+      } else {
+        console.error(`[video] guardar ${v.id} falló: ${err.codigo ?? err.name}${err.detalle ? ` — ${err.detalle}` : ` — ${err.message}`}`);
+        await db.query('update videos set archivo_intentos = archivo_intentos + 1 where id = $1', [v.id]);
+      }
+    }
+  }
+  return guardados;
+}
+
+/**
+ * El video guardado en el almacén, completo o un pedazo (rango del navegador), o null si no está
+ * guardado todavía (o el almacén falla: entonces se sigue con Runway).
+ */
+export async function abrirGuardado({ db, almacen, usuariaId, videoId, rango = null }) {
+  if (!almacen?.lista()) return null;
+  const v = (await db.query("select * from videos where id = $1 and usuaria_id = $2 and estado = 'listo'", [videoId, usuariaId])).rows[0];
+  if (!v) throw noEncontrado('Ese video');
+  if (!v.archivo_clave) return null;
+  try {
+    return await almacen.abrir(v.archivo_clave, rango);
+  } catch (err) {
+    if (err?.codigo === 'RANGO') throw new ErrorApp(416, 'RANGO_INVALIDO', 'Ese pedazo del video no existe.');
+    console.error(`[video] abrir guardado ${v.id} falló: ${err.codigo ?? err.name}${err.detalle ? ` — ${err.detalle}` : ''}`);
+    return null;
   }
 }
 
@@ -453,7 +512,13 @@ const sinAcentos = (t) =>
  * El archivo NO se guarda en el servidor de Vendiva: solo pasa.
  * Si el enlace guardado ya no sirve, pide uno nuevo una vez; si Runway ya borró la tarea, VIDEO_VENCIDO.
  */
-export async function abrirDescarga({ db, runway, reloj, usuariaId, videoId }) {
+export async function abrirDescarga({ db, runway, reloj, usuariaId, videoId, almacen = null }) {
+  const guardado = await abrirGuardado({ db, almacen, usuariaId, videoId });
+  const base = await abrirDescargaDeRunway({ db, runway, reloj, usuariaId, videoId, soloNombre: Boolean(guardado) });
+  return guardado ? { ...base, archivo: null, unido: null, guardado } : { ...base, guardado: null };
+}
+
+async function abrirDescargaDeRunway({ db, runway, reloj, usuariaId, videoId, soloNombre = false }) {
   const fila = (
     await db.query(
       "select v.tipo, v.indice, v.clips, p.nombre from videos v join productos p on p.id = v.producto_id where v.id = $1 and v.usuaria_id = $2 and v.estado = 'listo'",
@@ -463,6 +528,7 @@ export async function abrirDescarga({ db, runway, reloj, usuariaId, videoId }) {
   if (!fila) throw noEncontrado('Ese video');
   const tipoArchivo = fila.tipo === 'corto' ? 'video-corto' : 'video-desde-foto';
   const nombreArchivo = `vendiva-${sinAcentos(fila.nombre) || 'producto'}-${tipoArchivo}-${fila.indice}.mp4`;
+  if (soloNombre) return { archivo: null, unido: null, nombreArchivo };
 
   // Video de 2 clips: se entrega ya unido, como un solo archivo.
   if (Array.isArray(fila.clips) && fila.clips.length) {

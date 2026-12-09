@@ -7,7 +7,7 @@
 
 import { NEGOCIO } from './datos.js';
 
-export const VERSION_PRIVACIDAD = 'borrador-2026-11-27';
+export const VERSION_PRIVACIDAD = 'borrador-2026-12-09';
 export const PRIVACIDAD_ES_BORRADOR = true;
 export const EMPRESA = 'Machado Luxury Estates Corp.';
 
@@ -25,7 +25,7 @@ export const PRIVACIDAD = [
     lista: [
       'Tu cuenta: nombre, correo, teléfono y tu contraseña protegida (guardamos solo una huella cifrada, nunca la contraseña).',
       'Tu perfil: lo que vendes, los seguidores que tú escribes, cómo prefieres grabar, tu objetivo, las redes que usas y tus nombres de usuario en ellas (opcionales). Nunca te pedimos contraseñas de tus redes.',
-      'Tus productos y lo que la app crea para ti: guiones, textos, videos (solo el enlace del proveedor), GIFs y respuestas.',
+      'Tus productos y lo que la app crea para ti: guiones, textos, videos, GIFs y respuestas. Los videos se guardan en un almacenamiento privado de Vendiva para que no se pierdan: solo tú puedes verlos y descargarlos con tu sesión.',
       'Las grabaciones de tu voz que haces en la app para tus videos, y las voces de IA que pides.',
       'Tu calendario de publicaciones y las calificaciones de tu vitrina que tú escribes.',
       'Tus pagos: qué plan o paquete pagaste, cuándo y cuánto. Los números de tu tarjeta NO los vemos ni los guardamos: los maneja Stripe.',
@@ -52,13 +52,13 @@ export const PRIVACIDAD = [
       'ElevenLabs: el texto que la voz de IA va a leer.',
       'Stripe: tus pagos.',
       'Google Firebase: el código de tu teléfono para las notificaciones.',
-      'El servicio de hosting donde funciona Vendiva.',
+      'Railway: el servicio de hosting donde funciona Vendiva y donde se guardan tu cuenta y tus videos (en Estados Unidos).',
     ],
     nota: 'No vendemos tus datos. No mostramos anuncios ni te seguimos en otras apps o páginas.',
   },
   {
     titulo: 'Cuánto tiempo los guardamos',
-    texto: 'Mientras tengas tu cuenta. Si la borras, borramos todo lo tuyo de Vendiva en ese momento. Stripe conserva el registro de los cobros que ya se hicieron, como lo exige la ley.',
+    texto: 'Mientras tengas tu cuenta. Si la borras, borramos todo lo tuyo de Vendiva en ese momento, también tus videos guardados. Runway borra por su cuenta sus copias de los videos a los pocos días. Stripe conserva el registro de los cobros que ya se hicieron, como lo exige la ley.',
   },
   {
     titulo: 'Cómo borrar tu cuenta',

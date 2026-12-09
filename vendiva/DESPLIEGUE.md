@@ -11,6 +11,7 @@ Todo está descrito en `.railway/railway.ts` (la forma actual de Railway: «Infr
 | `vendiva` | La app (servidor + interfaz), con el `Dockerfile`. Revisa su salud en `/api/salud` | Por uso: ~$10 por GB de memoria al mes, ~$20 por vCPU al mes |
 | `base-de-datos` | PostgreSQL de Railway | Por uso (memoria, CPU y su volumen a ~$0.15 por GB al mes) |
 | `copias-de-seguridad` | Bucket (almacenamiento tipo S3) en el este de EE. UU. | $0.015 por GB al mes; subir y bajar no cuesta |
+| `videos` | Bucket privado donde se guarda cada video en cuanto Runway lo termina (Runway borra los suyos a las 24-48 h) | $0.015 por GB al mes; subir y bajar no cuesta. Un video de 10-20 s pesa unos 5-15 MB: 1.000 videos ≈ 10 GB ≈ $0.15 al mes |
 | `copia-nocturna` | Tarea que corre cada noche a las 08:00 UTC (3 a. m. en Florida) y termina | Solo los minutos que corre |
 
 Plan Hobby: **$5 al mes, que incluye $5 de uso**. Estimado para empezar: **~$7–12 al mes**.
@@ -43,7 +44,7 @@ Plan Hobby: **$5 al mes, que incluye $5 de uso**. Estimado para empezar: **~$7�
    railway config plan
    ```
 
-   Muestra los 4 recursos de arriba. Revisarlo antes de seguir.
+   Muestra los 5 recursos de arriba. Revisarlo antes de seguir.
 4. **Aplicar** (crea los recursos; empieza a cobrar por uso):
 
    ```bash
@@ -55,6 +56,7 @@ Plan Hobby: **$5 al mes, que incluye $5 de uso**. Estimado para empezar: **~$7�
    - `VENDIVA_STRIPE_SECRET_KEY`: **solo la de prueba** (`sk_test_...`). Con otra, el servidor no arranca.
    - `VENDIVA_FIREBASE_CUENTA_SERVICIO` (avisos del teléfono), cuando exista el proyecto de Firebase.
    - `APP_ORIGIN`: la dirección pública, por ejemplo `https://app.<dominio>`.
+   - Las 5 variables del bucket de videos (`VENDIVA_VIDEOS_ENDPOINT`, `_REGION`, `_BUCKET`, `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY`) **no se escriben a mano**: `railway.ts` las conecta solas al bucket `videos`. Si el bucket se creó a mano en el panel, se copian de bucket `videos` → **Credentials**.
 6. **Llave de las copias**, en el servicio `copia-nocturna` → Variables → `VENDIVA_RESPALDO_CLAVE`. Se crea así, en una terminal, y se guarda también fuera de Railway:
 
    ```bash
@@ -64,7 +66,7 @@ Plan Hobby: **$5 al mes, que incluye $5 de uso**. Estimado para empezar: **~$7�
 7. **Copias de Railway:** `base-de-datos` → Backups → Daily, Weekly y Monthly (ver arriba).
 8. **Dominio:** servicio `vendiva` → Settings → Networking → dominio propio (`app.<dominio>`) y los registros DNS que indique Railway.
 9. **Stripe (modo de prueba):** crear el webhook a `https://app.<dominio>/api/pagos/webhook` con los 6 eventos del README y poner su secreto en `VENDIVA_STRIPE_WEBHOOK_SECRET`.
-10. **Comprobar:** abrir `https://app.<dominio>/api/salud`. Debe decir `"baseDeDatos": "lista"` y `"stripe": "llave puesta (modo prueba)"`. Las tablas se crean solas al arrancar.
+10. **Comprobar:** abrir `https://app.<dominio>/api/salud`. Debe decir `"baseDeDatos": "lista"`, `"almacenVideos": "conectado"` y `"stripe": "llave puesta (modo prueba)"`. Las tablas se crean solas al arrancar.
 11. **Probar la copia nocturna una vez a mano:** en el panel, `copia-nocturna` → ejecutar ahora. Su registro debe decir «Copia guardada: respaldos/…». Ver las copias:
 
     ```bash

@@ -5,11 +5,13 @@
 //   - Plan Gratis: 1 video corto gratis al mes.
 //   - El video sale SIN sonido: con él viene el guion para que ella ponga su voz.
 //   - Runway tarda de 1 a 5 minutos: ella puede salir y lo encuentra listo.
-//   - El enlace de Runway vence en 24 a 48 horas: mientras no lo descargue, al abrir el
-//     video sale una advertencia con el botón grande "Descargar video".
+//   - El enlace de Runway vence en 24 a 48 horas. En cuanto el video está listo, Vendiva lo
+//     guarda en su almacén (video.guardado): desde ahí se ve y se descarga, y ya no se pierde.
+//     Mientras no esté guardado ni descargado, al abrirlo sale una advertencia con el botón
+//     grande "Descargar video".
 
 import { useRef, useState } from 'react';
-import { CheckCircle2, ChevronDown, Clapperboard, Download, ImageOff, Image as IconoFoto, PlayCircle, Search, TriangleAlert, VolumeX } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Clapperboard, Cloud, Download, ImageOff, Image as IconoFoto, PlayCircle, Search, TriangleAlert, VolumeX } from 'lucide-react';
 import { DURACION_VIDEO_SEGUNDOS, MOTOR_VIDEO, TIPOS_VIDEO, VIDEOS_POR_TIPO, formatoNumero, videoDelPlan } from '../../shared/datos.js';
 import { CreditNotice } from '../componentes/CreditNotice.jsx';
 import { BotonCopiar, SelectorModo } from '../componentes/ScriptCard.jsx';
@@ -200,6 +202,8 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
   const listo = video?.estado === 'listo';
   const fallido = video?.estado === 'fallido';
   const enlace = listo ? `/api/videos/${video.id}/ver` : null;
+  // Guardado en Vendiva: ya no depende de Runway, así que no hace falta la advertencia.
+  const guardado = listo && video.guardado;
 
   return (
     <li className="rounded-3xl bg-white p-4 ring-1 ring-stone-900/5 sombra-tarjeta">
@@ -225,8 +229,8 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
 
       {listo && (
         <div className="mt-3 space-y-3">
-          {!video.descargado && !verSinDescargar ? (
-            // Sin descargar: el video no se abre directo. Primero sale la advertencia.
+          {!video.descargado && !guardado && !verSinDescargar ? (
+            // Sin descargar ni guardar: el video no se abre directo. Primero sale la advertencia.
             <button
               type="button"
               onClick={abrirAdvertencia}
@@ -285,6 +289,16 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
                 Descargar otra vez
               </Boton>
             </>
+          ) : guardado ? (
+            <>
+              <p className="flex items-start gap-2 rounded-2xl bg-stone-100 px-4 py-3 text-base leading-snug text-stone-700" role="status">
+                <Cloud className="mt-0.5 h-5 w-5 shrink-0 text-orange-800" aria-hidden="true" />
+                Guardado en Vendiva: no se pierde. Descárgalo cuando lo vayas a subir a TikTok.
+              </p>
+              <Boton icono={Download} onClick={() => descarga.ejecutar()} cargando={descarga.cargando} textoCargando="Descargando…">
+                Descargar video
+              </Boton>
+            </>
           ) : (
             verSinDescargar && (
               <div className="rounded-2xl bg-amber-100 p-4 ring-1 ring-inset ring-amber-300/70" role="status">
@@ -305,7 +319,7 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
         </div>
       )}
 
-      {listo && (
+      {listo && !guardado && (
         <Hoja abierta={advertencia} alCerrar={() => !descarga.cargando && setAdvertencia(false)} titulo="Descarga tu video ahora">
           <div className="flex items-start gap-3 rounded-2xl bg-amber-100 p-4 ring-1 ring-inset ring-amber-300/70">
             <TriangleAlert className="mt-0.5 h-6 w-6 shrink-0 text-amber-900" aria-hidden="true" />

@@ -21,7 +21,7 @@ const CORREO_EN_USO = () =>
 const NO_COINCIDEN = () =>
   new ErrorApp(401, 'CREDENCIALES', 'El correo o la contraseña no coinciden. Revísalos e intenta otra vez.');
 
-export function rutasCuenta({ db, config, reloj, stripe }) {
+export function rutasCuenta({ db, config, reloj, stripe, almacen }) {
   const r = Router();
 
   const freno = (opciones) =>
@@ -159,13 +159,13 @@ export function rutasCuenta({ db, config, reloj, stripe }) {
         campos: { contrasena: 'La contraseña no coincide.' },
       });
     }
-    await borrarCuenta({ db, stripe, usuariaId: req.usuariaId });
+    await borrarCuenta({ db, stripe, almacen, usuariaId: req.usuariaId });
     await cerrarSesion(db, config, req, res);
     res.json({ borrada: true });
   });
 
   r.get('/estado', exigirSesion, async (req, res) => {
-    res.json({ estado: await construirEstado(db, req.usuariaId, reloj()) });
+    res.json({ estado: await construirEstado(db, req.usuariaId, reloj(), { almacen }) });
   });
 
   return r;

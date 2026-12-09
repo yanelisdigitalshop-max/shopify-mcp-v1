@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { noEncontrado } from '../errores.js';
 import { validar, esquemaUuid } from '../validacion.js';
 import { exigirSesion } from '../auth/sesiones.js';
-import { abrirDescarga, archivoUnido, crearVideo, enlaceVideo, marcarDescargado } from '../servicios/videos.js';
+import { abrirDescarga, abrirGuardado, archivoUnido, crearVideo, enlaceVideo, marcarDescargado } from '../servicios/videos.js';
 import { construirEstado } from '../servicios/estado.js';
 import { mezclarVozConVideo } from '../servicios/mezcla.js';
 import { AUDIO_MAXIMO_BYTES, audioDeVoz, crearVozIA, guardarVozReal, quitarVoz, vozOpcional } from '../servicios/voces.js';
@@ -31,14 +31,14 @@ const esquemaVideo = z
 
 const esquemaVozIA = z.object({ costoAceptado: z.number().int().min(0).max(1000).optional() }).strict();
 
-export function rutasVideos({ db, reloj, ia, runway, voz }) {
+export function rutasVideos({ db, reloj, ia, runway, voz, almacen }) {
   const r = Router();
   const idDeVideo = (req) => {
     const id = esquemaUuid.safeParse(req.params.id);
     if (!id.success) throw noEncontrado('Ese video');
     return id.data;
   };
-  const responderEstado = async (req, res) => res.json({ estado: await construirEstado(db, req.usuariaId, reloj()) });
+  const responderEstado = async (req, res) => res.json({ estado: await construirEstado(db, req.usuariaId, reloj(), { almacen }) });
 
   // ── Voz ──
   r.post(
@@ -101,7 +101,20 @@ export function rutasVideos({ db, reloj, ia, runway, voz }) {
   r.get('/videos/:id/ver', exigirSesion, async (req, res) => {
     const id = esquemaUuid.safeParse(req.params.id);
     if (!id.success) throw noEncontrado('Ese video');
-    // Video de 2 clips: se sirve ya unido (con soporte de rangos, para que se pueda adelantar).
+    // 1. Guardado en el almacén propio: se sirve desde ahí (por partes, para poder adelantar).
+    const rango = /^bytes=\d*-\d*$/.test(req.get('range') ?? '') ? req.get('range') : null;
+    const guardado = await abrirGuardado({ db, almacen, usuariaId: req.usuariaId, videoId: id.data, rango });
+    if (guardado) {
+      res.status(guardado.rango ? 206 : 200).set({ 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': String(guardado.tamano) });
+      if (guardado.rango) res.set('Content-Range', guardado.rango);
+      try {
+        await pipeline(guardado.cuerpo, res);
+      } catch {
+        // el navegador cortó (por ejemplo, saltó a otra parte del video)
+      }
+      return;
+    }
+    // 2. Todavía no guardado. Video de 2 clips: se sirve ya unido (con soporte de rangos, para que se pueda adelantar).
     const unido = await archivoUnido({ db, runway, reloj, usuariaId: req.usuariaId, videoId: id.data });
     if (unido) return res.sendFile(unido.ruta, { headers: { 'Content-Type': 'video/mp4' } });
     const url = await enlaceVideo({ db, runway, reloj, usuariaId: req.usuariaId, videoId: id.data });
@@ -111,12 +124,14 @@ export function rutasVideos({ db, reloj, ia, runway, voz }) {
   r.get('/videos/:id/descargar', exigirSesion, async (req, res) => {
     const id = esquemaUuid.safeParse(req.params.id);
     if (!id.success) throw noEncontrado('Ese video');
-    const { archivo, unido, nombreArchivo } = await abrirDescarga({ db, runway, reloj, usuariaId: req.usuariaId, videoId: id.data });
+    const { archivo, unido, guardado, nombreArchivo } = await abrirDescarga({ db, runway, reloj, almacen, usuariaId: req.usuariaId, videoId: id.data });
+    // El guardado en el almacén llega como stream de Node; Runway, como stream web.
+    const webDelGuardado = guardado ? Readable.toWeb(guardado.cuerpo) : null;
     const conVoz = await vozOpcional(db, { usuariaId: req.usuariaId, videoId: id.data });
 
     // Con voz: se une al video en una carpeta temporal que se borra al terminar.
     let mezcla = null;
-    if (conVoz) mezcla = await mezclarVozConVideo({ video: archivo?.body, rutaVideo: unido?.ruta ?? null, audio: Buffer.from(conVoz.audio), mime: conVoz.mime });
+    if (conVoz) mezcla = await mezclarVozConVideo({ video: webDelGuardado ?? archivo?.body, rutaVideo: unido?.ruta ?? null, audio: Buffer.from(conVoz.audio), mime: conVoz.mime });
 
     res.status(200);
     res.set({
@@ -124,11 +139,11 @@ export function rutasVideos({ db, reloj, ia, runway, voz }) {
       'Content-Disposition': `attachment; filename="${mezcla ? nombreArchivo.replace(/\.mp4$/, '-con-voz.mp4') : nombreArchivo}"`,
       'X-Content-Type-Options': 'nosniff',
     });
-    const largo = mezcla ? String(mezcla.tamano) : unido ? String(unido.tamano) : archivo.headers.get('content-length');
+    const largo = mezcla ? String(mezcla.tamano) : guardado ? String(guardado.tamano) : unido ? String(unido.tamano) : archivo.headers.get('content-length');
     if (largo) res.set('Content-Length', largo);
 
     try {
-      await pipeline(mezcla ? createReadStream(mezcla.ruta) : unido ? createReadStream(unido.ruta) : Readable.fromWeb(archivo.body), res);
+      await pipeline(mezcla ? createReadStream(mezcla.ruta) : guardado ? Readable.fromWeb(webDelGuardado) : unido ? createReadStream(unido.ruta) : Readable.fromWeb(archivo.body), res);
     } catch (err) {
       console.error(`[video] descarga cortada: ${err.code ?? err.message}`);
       return; // no se marca: tendrá que descargarlo otra vez

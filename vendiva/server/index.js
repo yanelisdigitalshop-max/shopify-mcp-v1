@@ -13,6 +13,7 @@ import { crearApp } from './app.js';
 import { borrarSesionesVencidas } from './auth/sesiones.js';
 import { iniciarRevisorVideos } from './servicios/videos.js';
 import { runwayReal } from './fuentes/runway.js';
+import { almacenReal } from './fuentes/almacen.js';
 import { fcmReal } from './fuentes/fcm.js';
 import { iniciarAvisos } from './servicios/avisos.js';
 
@@ -60,6 +61,7 @@ async function main() {
     console.log(`  Stripe: ${config.pagos.llaveConfigurada ? `llave puesta (modo ${config.pagos.modo})` : 'falta la llave (VENDIVA_STRIPE_SECRET_KEY)'}`);
     console.log(`  Firebase (avisos): ${fcmReal.lista() ? 'credenciales puestas' : 'faltan (VENDIVA_FIREBASE_CUENTA_SERVICIO)'}`);
     console.log(`  ElevenLabs: ${config.elevenlabs.llaveConfigurada ? 'llave puesta' : 'falta la llave (VENDIVA_ELEVENLABS_API_KEY)'}`);
+    console.log(`  Almacén de videos: ${almacenReal.lista() ? 'conectado' : 'falta conectarlo (VENDIVA_VIDEOS_*): los videos se ven desde Runway y se pierden cuando Runway los borra'}`);
   });
   // Si ya hay otra Vendiva abierta (por ejemplo, en otra ventana), se dice claro en vez de caerse.
   function noArranco(err) {
@@ -73,7 +75,7 @@ async function main() {
   servidor.on('error', noArranco);
 
   // Recoge los videos que Runway termina (tardan de 1 a 5 minutos).
-  const pararRevisor = iniciarRevisorVideos({ db, runway: runwayReal });
+  const pararRevisor = iniciarRevisorVideos({ db, runway: runwayReal, almacen: almacenReal });
   // Parte 8: avisa en el teléfono cuando le toca publicar (cada minuto).
   const pararAvisos = iniciarAvisos({ db, fcm: fcmReal });
 

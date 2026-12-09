@@ -24,6 +24,10 @@ export default defineRailway(() => {
   // Donde se guardan las copias de seguridad propias (cifradas). Región iad: este de EE. UU.
   const copias = bucket('copias-de-seguridad', { region: 'iad' });
 
+  // Donde se guardan los videos de las usuarias en cuanto Runway los termina (Runway borra los
+  // suyos a las 24-48 h). Privado: la app los muestra y descarga con la sesión de cada una.
+  const videos = bucket('videos', { region: 'iad' });
+
   const llaves = {
     VENDIVA_ANTHROPIC_API_KEY: preserve(),
     VENDIVA_FASTMOSS_CLIENT_SECRET: preserve(),
@@ -50,6 +54,11 @@ export default defineRailway(() => {
     env: {
       NODE_ENV: 'production',
       DATABASE_URL: db.env.DATABASE_URL,
+      VENDIVA_VIDEOS_ENDPOINT: ref(videos, 'ENDPOINT'),
+      VENDIVA_VIDEOS_REGION: ref(videos, 'REGION'),
+      VENDIVA_VIDEOS_BUCKET: ref(videos, 'BUCKET'),
+      VENDIVA_VIDEOS_ACCESS_KEY_ID: ref(videos, 'ACCESS_KEY_ID'),
+      VENDIVA_VIDEOS_SECRET_ACCESS_KEY: ref(videos, 'SECRET_ACCESS_KEY'),
       ...llaves,
     },
   });
@@ -78,5 +87,5 @@ export default defineRailway(() => {
     },
   });
 
-  return project('vendiva', { resources: [db, copias, app, respaldo] });
+  return project('vendiva', { resources: [db, copias, videos, app, respaldo] });
 });

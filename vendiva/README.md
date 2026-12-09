@@ -88,6 +88,7 @@ Variables de entorno (ver `.env.example`):
 | `VENDIVA_RUNWAY_API_KEY` | Llave de la API de Runway (videos con IA) | Desde la Parte 4 |
 | `VENDIVA_ELEVENLABS_API_KEY` | Llave de la API de ElevenLabs (voz de IA de los videos) | Desde la Parte 4 |
 | `VENDIVA_ELEVENLABS_VOICE_ID` | La voz de IA elegida (femenina, español). Vacía = voz prediseñada | No, pero recomendada |
+| `VENDIVA_VIDEOS_ENDPOINT`, `VENDIVA_VIDEOS_REGION`, `VENDIVA_VIDEOS_BUCKET`, `VENDIVA_VIDEOS_ACCESS_KEY_ID`, `VENDIVA_VIDEOS_SECRET_ACCESS_KEY` | El bucket donde se guardan los videos (en Railway, el bucket `videos`; pestaña Credentials). `VENDIVA_VIDEOS_PATH_STYLE=1` solo si el bucket lo pide | Muy recomendadas: sin ellas los videos se pierden cuando Runway los borra (24-48 h) |
 | `VENDIVA_STRIPE_SECRET_KEY` | Llave secreta de Stripe. **Solo de prueba** (`sk_test_...`): con otra el servidor no arranca | Desde la Parte 7 |
 | `VENDIVA_STRIPE_WEBHOOK_SECRET` | Secreto del webhook de Stripe (`whsec_...`) | Desde la Parte 7 |
 | `VENDIVA_PAGOS_REALES` | Quita el seguro de cobros reales. **No se pone** hasta que la dueña lo apruebe por escrito | No |
@@ -117,6 +118,7 @@ server/
   ia/guionista.js      Lo que se le pide a Claude y la revisión de lo que devuelve
   fuentes/fastmoss.js  Conexión con la API de FastMoss (buscador y más vendidos de la semana)
   fuentes/runway.js    Conexión con la API de Runway (videos desde la foto)
+  fuentes/almacen.js   El bucket tipo S3 donde se guardan los videos terminados
   fuentes/elevenlabs.js Conexión con la API de ElevenLabs (voz de IA)
   servicios/voces.js   Voz real y voz de IA de cada video
   servicios/mezcla.js  Une la voz con el video al descargarlo (ffmpeg)
@@ -130,7 +132,7 @@ server/
   servicios/avisos.js  Avisos del teléfono «Te toca publicar» (Firebase)
   fuentes/fcm.js       Conexión con Firebase Cloud Messaging
   scripts/             cuenta-revisores.js, preparar-app.js, respaldo.js (copias de seguridad)
-.railway/railway.ts    Railway: app, base de datos, bucket de copias y copia nocturna (ver DESPLIEGUE.md)
+.railway/railway.ts    Railway: app, base de datos, buckets de copias y de videos, y copia nocturna (ver DESPLIEGUE.md)
 src/nativo.js          Lo del teléfono en la app: galería y notificaciones
 android/, ios/         Las apps de Capacitor
 tienda/                Textos, ícono y capturas para las tiendas (borrador)
@@ -190,7 +192,7 @@ Los videos los hace la API de Runway (`server/fuentes/runway.js`), verificada en
 - **Esperar:** `GET /v1/tasks/{id}`. Un revisor en el servidor consulta cada 10 segundos los videos en curso (tardan de 1 a 5 minutos). Ella puede salir de la app y lo encuentra listo.
 - **Precio de Runway:** 5 créditos de Runway por segundo a 0,01 USD = **0,05 USD por segundo; un video de 10 s cuesta 0,50 USD y uno de 20 s, 1,00 USD (100 créditos de Runway)**.
 - **El video sale sin sonido.** Con cada video viene un guion en los dos modos (con cámara / sin cámara) para que ella ponga su voz. Sin avatar ni caras.
-- **Solo se guarda el enlace**, no el archivo. Los enlaces de Runway vencen en 24 a 48 horas, así que se guarda también el id de la tarea y `GET /api/videos/:id/ver` pide un enlace nuevo cuando el guardado tiene más de 20 horas. Si Runway ya borró la tarea, se le dice que puede crearlo de nuevo.
+- **Cada video se guarda en el bucket de Vendiva** (decisión de la dueña, 9 dic 2026). Los enlaces de Runway vencen en 24 a 48 horas y Runway borra sus videos; su manual pide que cada app guarde lo suyo. En cuanto un video está listo, el revisor (cada 20 s) lo baja de Runway (los de 2 clips, ya unidos) y lo sube al bucket como `videos/<usuaria>/<video>.mp4` (`guardarVideos` en `server/servicios/videos.js`; columnas `archivo_clave`, `archivo_bytes`, `archivado_en`). Desde entonces `GET /api/videos/:id/ver` (con pedidos por partes, para adelantar) y `/descargar` lo sirven desde el bucket, con la sesión de la dueña del video; el bucket es privado. Si subir falla se reintenta hasta 5 veces; los videos que ya existían se rescatan solos mientras Runway los tenga. Al borrar la cuenta se borra también `videos/<usuaria>/`. **Sin las variables `VENDIVA_VIDEOS_*`** la app sigue como antes: guarda el id de la tarea, pide un enlace nuevo a Runway cuando el guardado tiene más de 20 horas y, si Runway ya borró la tarea, le dice que puede crearlo de nuevo.
 
 Reglas:
 
@@ -201,7 +203,7 @@ Reglas:
 - **Los videos frenan en cero en todos los planes** (cada uno cuesta dinero real en Runway).
 - **Si algo falla** (Claude, Runway al pedir, Runway al procesar o más de 30 minutos), se devuelve todo una sola vez y el video gratis vuelve a quedar disponible.
 - **Producto sin foto:** se explica y se ofrece el buscador.
-- **Advertencia de descarga:** mientras ella no descargue un video, al abrirlo sale «Descarga tu video ahora» (el enlace de Runway vence en 24 a 48 horas; si Runway borra el video se pierde y habría que crearlo de nuevo gastando créditos) con el botón grande «Descargar video». Sale cada vez que abre un video sin descargar. `GET /api/videos/:id/descargar` pasa el archivo de Runway directo al teléfono (no se guarda en el servidor) y, cuando llegó completo, marca el video como descargado (`videos.descargado_en`).
+- **Advertencia de descarga** (solo si el video todavía NO está guardado en el bucket; guardado, se ve directo y dice «Guardado en Vendiva: no se pierde»): mientras ella no descargue un video, al abrirlo sale «Descarga tu video ahora» (el enlace de Runway vence en 24 a 48 horas; si Runway borra el video se pierde y habría que crearlo de nuevo gastando créditos) con el botón grande «Descargar video». Sale cada vez que abre un video sin descargar. `GET /api/videos/:id/descargar` pasa el archivo (del bucket, o de Runway si todavía no está guardado) directo al teléfono y, cuando llegó completo, marca el video como descargado (`videos.descargado_en`).
 - **No hay publicación automática en TikTok.**
 
 ### Voz de los videos
