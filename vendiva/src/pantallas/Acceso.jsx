@@ -7,8 +7,10 @@ import { AvisoError, Boton, Campo } from '../componentes/base.jsx';
 import { useAccion, useEstado } from '../estado/Estado.jsx';
 
 export function Marco({ children }) {
+  // overflow-x-clip: la animación de cada paso entra desde 28 px a la derecha; sin esto el
+  // teléfono ensancha la página para que quepa y se puede mover un poquito de lado a lado.
   return (
-    <div className="mx-auto flex min-h-[100dvh] w-full max-w-md flex-col px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))]">
+    <div className="mx-auto flex min-h-[100dvh] w-full max-w-md flex-col overflow-x-clip px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))]">
       {children}
     </div>
   );
