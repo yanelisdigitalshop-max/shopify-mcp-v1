@@ -8,7 +8,7 @@
 // Aquí no se cobra nada: de los créditos se encarga server/servicios/creaciones.js.
 
 import { z } from 'zod';
-import { MODOS_GRABACION, OBJETIVOS, NIVELES, SEGUIDORES_PARA_AFILIADA, ZONA_HORARIA, formatoNumero, nivelPara, PALABRAS_VOZ_POR_10_S } from '../../shared/datos.js';
+import { MODOS_GRABACION, OBJETIVOS, NIVELES, SEGUIDORES_PARA_AFILIADA, ZONA_HORARIA, formatoNumero, nivelPara, PALABRAS_VOZ_POR_10_S, PALABRAS_VOZ_MIN_POR_10_S } from '../../shared/datos.js';
 import { ErrorIA, claudeConfigurado, llamarClaude, parseClaudeJson } from './claude.js';
 
 const SEGUIDORES_PARA_CARRITO = SEGUIDORES_PARA_AFILIADA;
@@ -392,7 +392,7 @@ Idea de este video: ${idea}${enPartes}
 2. El guion para usar este clip, en los dos modos (2 a 4 momentos, sumando unos ${segundos} segundos):
    - "conCamara": ella habla a la cámara antes o después del clip; "dices" y "haces".
    - "sinCamara": el clip del producto con su voz encima; "seVe" (lo que se ve en el clip: el producto y el movimiento de cámara) y "seEscucha". Su cara no sale.
-   - Lo que se DICE tiene que caber en ${segundos} segundos hablando con calma: sumando todos los momentos, como máximo ${Math.round((segundos / 10) * PALABRAS_VOZ_POR_10_S)} palabras en "seEscucha" y como máximo ${Math.round((segundos / 10) * PALABRAS_VOZ_POR_10_S)} palabras en "dices". Frases cortas y completas.
+   - Lo que se DICE tiene que llenar los ${segundos} segundos hablando con calma, sin quedar en silencio ni pasarse: sumando todos los momentos, entre ${Math.round((segundos / 10) * PALABRAS_VOZ_MIN_POR_10_S)} y ${Math.round((segundos / 10) * PALABRAS_VOZ_POR_10_S)} palabras en "seEscucha" y entre ${Math.round((segundos / 10) * PALABRAS_VOZ_MIN_POR_10_S)} y ${Math.round((segundos / 10) * PALABRAS_VOZ_POR_10_S)} palabras en "dices". Frases cortas y completas, repartidas en todo el clip (también en los últimos segundos).
 3. "textoEnPantalla": un texto corto para poner encima del clip, o vacío.
 4. "titulo": nombre corto del video, en español.${parte ? '\n5. "gancho": la frase corta que engancha al empezar este clip (la dice su voz o va en pantalla), en español.' : ''}
 

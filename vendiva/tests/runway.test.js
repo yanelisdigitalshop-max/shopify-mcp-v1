@@ -172,7 +172,6 @@ test('foto: una foto cuadrada se pone ENTERA en un cuadro vertical, para que el 
     assert.equal(tipoDeFoto(vertical), 'image/jpeg', tam);
     assert.equal(medidas(vertical), `${FOTO_VERTICAL.ancho},${FOTO_VERTICAL.alto}`, `${tam} queda en 720 x 1280`);
   }
-  assert.ok(FOTO_VERTICAL.productoAncho < FOTO_VERTICAL.ancho && FOTO_VERTICAL.productoAlto < FOTO_VERTICAL.alto * 0.6, 'con espacio alrededor');
   assert.equal(await fotoVertical(Buffer.from('no es una foto')), null, 'si no se puede, null (se usa la original)');
 
   // fotoComoDataUri usa la foto encuadrada; si el encuadre falla, la original.

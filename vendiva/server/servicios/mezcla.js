@@ -117,25 +117,51 @@ export async function ajustarVozAlVideo({ audio, mime, segundos }) {
 // ── La foto del producto, en vertical ─────────────────────────────────────────
 // Las fotos de los productos suelen ser cuadradas (800x800). Runway hace el video vertical
 // (720x1280) LLENANDO el cuadro: recortaba los lados y el producto salía demasiado cerca y
-// cortado (prueba real del 9 dic 2026). Por eso la foto se pone entera en el centro de un
-// cuadro vertical, con espacio alrededor, sobre un fondo hecho con la misma foto difuminada.
-export const FOTO_VERTICAL = { ancho: 720, alto: 1280, productoAncho: 560, productoAlto: 720 };
+// cortado (prueba real del 9 dic 2026). Por eso la foto va entera, a todo el ancho, en el
+// centro de un cuadro vertical. Arriba y abajo se continúa el fondo de la misma foto (sus
+// bordes estirados y difuminados), con la unión suavizada: así Runway lo ve como UNA sola
+// escena. (Un fondo hecho con la foto entera difuminada no sirve: Runway dejaba la foto
+// quieta como una estampa encima, prueba real del 9 dic 2026.)
+export const FOTO_VERTICAL = { ancho: 720, alto: 1280 };
+const UNION_SUAVE_PX = 50;
+
+/** Ancho y alto de una imagen (null si no se puede saber). */
+function medidasDe(ruta) {
+  return new Promise((ok) => {
+    execFile(SONDA, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', ruta], { timeout: 20000 }, (err, salida) => {
+      const [w, h] = String(salida ?? '').trim().split(',').map(Number);
+      ok(err || !(w > 0) || !(h > 0) ? null : { w, h });
+    });
+  });
+}
+
+const par = (n) => Math.max(2, Math.floor(n / 2) * 2);
 
 /** Devuelve la foto encuadrada en vertical (JPG), o null si no se pudo (se usa la original). */
 export async function fotoVertical(bytes) {
-  const { ancho, alto, productoAncho, productoAlto } = FOTO_VERTICAL;
+  const { ancho, alto } = FOTO_VERTICAL;
   const carpeta = await fs.mkdtemp(path.join(os.tmpdir(), 'vendiva-foto-'));
   try {
     const entrada = path.join(carpeta, 'foto');
     const salida = path.join(carpeta, 'vertical.jpg');
     await fs.writeFile(entrada, bytes);
+    const medidas = await medidasDe(entrada);
+    if (!medidas) return null;
+    const escala = Math.min(ancho / medidas.w, alto / medidas.h);
+    const w = Math.min(par(medidas.w * escala), ancho);
+    const h = Math.min(par(medidas.h * escala), alto);
+    const x = Math.floor((ancho - w) / 2);
+    const y = Math.floor((alto - h) / 2);
+    const fx = x > 0 ? UNION_SUAVE_PX : 1;
+    const fy = y > 0 ? UNION_SUAVE_PX : 1;
     await correr([
       '-v', 'error', '-y',
       '-i', entrada,
       '-filter_complex',
-      `[0:v]scale=${ancho}:${alto}:force_original_aspect_ratio=increase,crop=${ancho}:${alto},gblur=sigma=40[fondo];` +
-        `[0:v]scale=${productoAncho}:${productoAlto}:force_original_aspect_ratio=decrease[producto];` +
-        '[fondo][producto]overlay=(W-w)/2:(H-h)/2,format=yuvj420p',
+      `[0:v]scale=${w}:${h},setsar=1,split[a][b];` +
+        `[a]pad=${ancho}:${alto}:${x}:${y},fillborders=left=${x}:right=${ancho - w - x}:top=${y}:bottom=${alto - h - y}:mode=smear,gblur=sigma=25[fondo];` +
+        `[b]format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='255*min(1,min(min(Y,H-1-Y)/${fy},min(X,W-1-X)/${fx}))'[foto];` +
+        `[fondo][foto]overlay=${x}:${y},format=yuvj420p`,
       '-frames:v', '1', '-q:v', '3',
       salida,
     ]);

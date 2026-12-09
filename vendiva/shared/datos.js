@@ -86,6 +86,9 @@ export const MOTOR_VOZ = { id: 'elevenlabs', nombre: 'ElevenLabs' };
 // para que la voz termine junto con el video (pruebas reales del 9 dic 2026: con 22 palabras la
 // voz de IA duraba casi 4 s más que el video de 20 s).
 export const PALABRAS_VOZ_POR_10_S = 18;
+// Y no menos de 15: con guiones muy cortos la voz terminaba a la mitad y el resto del video
+// quedaba en silencio (prueba real del 9 dic 2026: voz de 12 s en un video de 20 s).
+export const PALABRAS_VOZ_MIN_POR_10_S = 15;
 export const VOZ_REAL_MAX_SEGUNDOS = DURACION_VIDEO_SEGUNDOS; // lo que dura un video de 1 clip (con 2 clips, lo que dure el video)
 
 /** Esencial, Crecimiento y Pro. Tendencias, buscador sin límite y productos sin tope son solo de pago. */
