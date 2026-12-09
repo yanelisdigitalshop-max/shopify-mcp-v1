@@ -257,3 +257,16 @@ export const NEGOCIO = {
 export function formatoNumero(n) {
   return String(Math.trunc(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
+
+// Reglas de TikTok (revisadas el 9 dic 2026): los videos y las voces hechos con IA se etiquetan
+// al subirlos, y los videos de afiliada llevan además el aviso de contenido comercial. Vendiva no
+// publica sola: se lo recuerda a ella en cada video listo. (Confirmar en el Seller Center de TikTok.)
+export const AVISO_ETIQUETA_IA = {
+  titulo: 'Antes de subirlo a TikTok',
+  pasos: [
+    'Enciende «Contenido generado por IA» (AI-generated content): este video está hecho con IA.',
+    'Enciende el aviso de contenido comercial, porque ganas comisión con el producto.',
+  ],
+  vozIA: 'La voz de IA también cuenta como contenido de IA.',
+  porQue: 'Si no los enciendes, TikTok puede bajarle el alcance o borrar el video.',
+};

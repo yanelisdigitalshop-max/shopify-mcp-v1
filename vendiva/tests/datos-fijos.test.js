@@ -122,3 +122,11 @@ test('videos: en Gratis los cortos son de 20 s (2 clips) y cuestan el doble; lo 
     assert.deepEqual(videoDelPlan(plan, 'desde_foto'), { segundos: 10, clips: 1, costo: 20 }, plan);
   }
 });
+
+test('cada video listo recuerda las reglas de TikTok: etiqueta de IA y aviso comercial', async () => {
+  const { AVISO_ETIQUETA_IA } = await import('../shared/datos.js');
+  assert.match(AVISO_ETIQUETA_IA.pasos[0], /Contenido generado por IA/);
+  assert.match(AVISO_ETIQUETA_IA.pasos[1], /contenido comercial/);
+  const pantalla = fs.readFileSync(new URL('../src/pantallas/Videos.jsx', import.meta.url), 'utf8');
+  assert.match(pantalla, /<AvisoEtiquetaIA vozIA=\{video\.voz\?\.tipo === 'ia'\} \/>/, 'sale en la tarjeta del video listo');
+});

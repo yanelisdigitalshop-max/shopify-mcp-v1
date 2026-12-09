@@ -11,8 +11,8 @@
 //     grande "Descargar video".
 
 import { useRef, useState } from 'react';
-import { CheckCircle2, ChevronDown, Clapperboard, Cloud, Download, ImageOff, Image as IconoFoto, PlayCircle, Search, TriangleAlert, VolumeX } from 'lucide-react';
-import { DURACION_VIDEO_SEGUNDOS, MOTOR_VIDEO, TIPOS_VIDEO, VIDEOS_POR_TIPO, formatoNumero, videoDelPlan } from '../../shared/datos.js';
+import { CheckCircle2, ChevronDown, Clapperboard, Cloud, Download, ImageOff, Image as IconoFoto, PlayCircle, Search, Sparkles, TriangleAlert, VolumeX } from 'lucide-react';
+import { AVISO_ETIQUETA_IA, DURACION_VIDEO_SEGUNDOS, MOTOR_VIDEO, TIPOS_VIDEO, VIDEOS_POR_TIPO, formatoNumero, videoDelPlan } from '../../shared/datos.js';
 import { CreditNotice } from '../componentes/CreditNotice.jsx';
 import { BotonCopiar, SelectorModo } from '../componentes/ScriptCard.jsx';
 import { AvisoError, Boton, Hoja, Puntos, Tarjeta } from '../componentes/base.jsx';
@@ -314,6 +314,7 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
             )
           )}
           {descarga.error && !advertencia && <AvisoError error={descarga.error} alReintentar={descarga.reintentar} reintentando={descarga.cargando} />}
+          <AvisoEtiquetaIA vozIA={video.voz?.tipo === 'ia'} />
           <BotonProgramar que={{ tipo: 'video', videoId: video.id }} titulo={video.titulo ?? nombre} />
           <VozDelVideo video={video} nombre={nombre} producto={producto} irA={irA} />
           <GuionDelVideo video={video} modo={modo} alCambiarModo={alCambiarModo} />
@@ -476,5 +477,24 @@ export function SeccionVideos({ producto, modoPreferido, irA }) {
         </div>
       )}
     </section>
+  );
+}
+
+/** Recordatorio de las reglas de TikTok: etiqueta de IA y aviso comercial al subir el video. */
+function AvisoEtiquetaIA({ vozIA }) {
+  return (
+    <div className="rounded-2xl bg-violet-50 p-4 ring-1 ring-inset ring-violet-200" role="note">
+      <p className="flex items-center gap-2 text-base font-bold text-violet-950">
+        <Sparkles className="h-5 w-5 shrink-0" aria-hidden="true" />
+        {AVISO_ETIQUETA_IA.titulo}
+      </p>
+      <ol className="mt-2 list-decimal space-y-1 pl-6 text-base leading-snug text-stone-800">
+        {AVISO_ETIQUETA_IA.pasos.map((p) => (
+          <li key={p}>{p}</li>
+        ))}
+      </ol>
+      {vozIA && <p className="mt-2 text-base leading-snug text-stone-700">{AVISO_ETIQUETA_IA.vozIA}</p>}
+      <p className="mt-2 text-base leading-snug text-stone-600">{AVISO_ETIQUETA_IA.porQue}</p>
+    </div>
   );
 }
