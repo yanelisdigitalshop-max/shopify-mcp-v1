@@ -15,7 +15,7 @@ Cómo usarlo: en Claude Code (en la laptop, carpeta `vendiva`), escribe
 - La app está en **español**, para el teléfono primero (React + Tailwind + lucide; servidor Express 5 + PostgreSQL/PGlite).
   Textos para la usuaria: cortos, claros, en palabras simples.
 - Nunca pedir llaves en el chat ni escribirlas en el código. Nunca cobros reales de Stripe.
-- Vendiva **nunca publica sola** en TikTok y **nunca inventa** reseñas, ventas ni calificaciones. No usar el nombre "VendeTok".
+- Vendiva **nunca publica sola** en TikTok y **nunca inventa** reseñas, ventas ni calificaciones. No usar el nombre viejo de la app.
 - Las pruebas usan `node:test` (`npm test`) y tienen que funcionar en **Windows y Linux**
   (nada de `mktemp`, rutas con `/` fijas ni comandos solo de Linux: usar `fs.mkdtempSync(path.join(os.tmpdir(), ...))`).
 - Al terminar: `npm test` con todo en verde, `npx vite build` sin errores, commit con un mensaje en español que diga

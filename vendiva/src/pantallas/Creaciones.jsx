@@ -9,7 +9,7 @@ import { COSTOS_CREDITOS, CREACIONES, SEGUIDORES_PARA_AFILIADA, formatoNumero } 
 import { CreditNotice } from '../componentes/CreditNotice.jsx';
 import { IlustracionGuion } from '../componentes/Ilustraciones.jsx';
 import { LoadingPulse } from '../componentes/LoadingPulse.jsx';
-import { BotonCopiar, ScriptCard } from '../componentes/ScriptCard.jsx';
+import { BotonCopiar, NotasRevisor, ScriptCard } from '../componentes/ScriptCard.jsx';
 import { AvisoError, Boton, Tarjeta } from '../componentes/base.jsx';
 import { useAccion, useEstado } from '../estado/Estado.jsx';
 import { BotonProgramar } from '../componentes/Programar.jsx';
@@ -261,6 +261,7 @@ function GuionEnVivo({ contenido: c }) {
         <span className="mr-1.5 text-xs font-bold uppercase tracking-[0.1em] text-orange-800">Cierre</span>
         {c.cierre}
       </p>
+      <NotasRevisor notas={c.notas} />
       <BotonCopiar texto={() => enVivoComoTexto(c)} className="w-full">
         Copiar todo el guion
       </BotonCopiar>

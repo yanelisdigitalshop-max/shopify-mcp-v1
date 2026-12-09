@@ -10,6 +10,7 @@
 import { z } from 'zod';
 import { MODOS_GRABACION, OBJETIVOS, NIVELES, SEGUIDORES_PARA_AFILIADA, ZONA_HORARIA, formatoNumero, nivelPara, PALABRAS_VOZ_POR_10_S, PALABRAS_VOZ_MIN_POR_10_S } from '../../shared/datos.js';
 import { ErrorIA, claudeConfigurado, llamarClaude, parseClaudeJson } from './claude.js';
+import { NOTA_TESTIMONIO, quitarProblemas, revisarTexto } from './revisor.js';
 
 const SEGUIDORES_PARA_CARRITO = SEGUIDORES_PARA_AFILIADA;
 
@@ -150,6 +151,121 @@ export async function pedirJson(ia, { instrucciones, esquema, maxTokens, esfuerz
 /** La IA de verdad. Las pruebas pasan otra con la misma forma, que no gasta. */
 export const iaReal = { generar: llamarClaude, lista: () => claudeConfigurado() };
 
+// ── Revisor: que ningún guion traiga lo que TikTok Shop sanciona ───────────────
+//
+// Después de escribir, cada texto pasa por revisarTexto (server/ia/revisor.js). Si hay problemas
+// se le pide a Claude UNA corrección; si siguen, se quitan aquí. La corrección no cobra nada:
+// el costo de cada creación se aparta antes de llamar a la IA y es fijo (creaciones.js,
+// videos.js, textos-redes.js), así que una llamada más no cambia lo que ella paga.
+
+/** Lo que se le recuerda a Claude en cada pedido (en positivo). */
+const REGLAS_TIKTOK =
+  'Reglas de TikTok Shop para este texto: describe lo que el producto ES y HACE según su ficha (cómo se usa, cómo se ve, cómo se siente al usarlo), con palabras sencillas. Las promesas de salud o de resultados quedan fuera: habla de lo que hace, no de lo que cura o garantiza. El precio, los descuentos y la disponibilidad los ve quien compra en el carrito o en la tienda.';
+const REGLA_SIN_TESTIMONIO =
+  'La voz de este video puede ser una voz de IA y en la imagen sale solo el producto: el gancho, lo que "se escucha" y el texto en pantalla describen el producto ("su textura es ligera", "se aplica fácil"), nunca como experiencia propia.';
+const REGLA_TESTIMONIO_REAL =
+  'Lo que ella dice con su voz puede ser su opinión, pero describe el producto en vez de inventarle una experiencia: ella dirá "yo lo uso" solo si es verdad.';
+
+const fichaDe = (producto) => `${producto?.nombre ?? ''}\n${producto?.descripcion ?? ''}`;
+
+/** Todos los textos de un JSON, con su ruta: [{ ruta: ['conCamara', 0, 'dices'], texto }]. */
+function textosDe(valor, ruta = []) {
+  if (typeof valor === 'string') return [{ ruta, texto: valor }];
+  if (Array.isArray(valor)) return valor.flatMap((v, i) => textosDe(v, [...ruta, i]));
+  if (valor && typeof valor === 'object') return Object.entries(valor).flatMap(([k, v]) => textosDe(v, [...ruta, k]));
+  return [];
+}
+const leer = (obj, ruta) => ruta.reduce((o, k) => o?.[k], obj);
+function escribir(obj, ruta, valor) {
+  const padre = leer(obj, ruta.slice(0, -1));
+  if (padre) padre[ruta.at(-1)] = valor;
+}
+
+/** Quién dice cada campo (o null si no se revisa), según lo que se creó. */
+export const MODOS_CAMPOS = {
+  // Guiones y en vivo: los dice ella, con su voz (con o sin cámara).
+  guion: (ruta) => (ruta.includes('hashtags') || ruta.includes('mejorHora') || ruta.at(-1) === 'tiempo' ? null : 'con_camara'),
+  enVivo: (ruta) => (['tiempo', 'duracion'].includes(ruta.at(-1)) ? null : 'con_camara'),
+  redes: (ruta) => (ruta.includes('hashtags') ? null : 'con_camara'),
+  // Video con IA: con cámara habla ella; lo demás va sobre el clip del producto, quizá con voz de IA.
+  video: (ruta) => (['prompt', 'tiempo'].includes(ruta.at(-1)) ? null : ruta[0] === 'conCamara' ? 'con_camara' : 'sin_camara'),
+};
+
+function buscarProblemas(contenido, modoDe, ficha) {
+  const lista = [];
+  for (const { ruta, texto: t } of textosDe(contenido)) {
+    const modo = modoDe(ruta);
+    if (!modo) continue;
+    for (const p of revisarTexto(t, { modo, ficha }).problemas) lista.push({ ruta, modo, ...p });
+  }
+  return lista;
+}
+
+function pedidoDeCorreccion(contenido, problemas) {
+  const lineas = problemas.map((p) => `- En "${p.ruta.join('.')}": «${p.frase}». ${p.motivo} Qué hacer: ${p.sugerencia}`);
+  return `Revisamos este JSON y tiene frases que, según las reglas de TikTok Shop, le pueden bajar puntos o cerrar la cuenta a ella:
+${lineas.join('\n')}
+
+Devuélvelo con la MISMA forma y los mismos campos, cambiando solo esas frases (y lo que haga falta para que se lea bien). ${REGLAS_TIKTOK}
+
+<json>
+${JSON.stringify(contenido)}
+</json>`;
+}
+
+/** Si al quitar lo riesgoso un campo queda vacío: algo neutro que se pueda decir. */
+const relleno = (ruta) => (ruta.at(-1) === 'textoEnPantalla' ? '' : 'Mira este producto.');
+
+/**
+ * Revisa lo que escribió Claude: una corrección si hace falta, el último recurso aquí, y las
+ * notas "dilo solo si de verdad lo usaste" donde lo dice ella.
+ */
+export async function revisarYCorregir(ia, r, { esquema, modoDe, ficha, maxTokens, notasEn = () => [] }) {
+  let contenido = structuredClone(r.contenido);
+  let modelo = r.modelo;
+  const uso = { entrada: r.uso?.entrada ?? 0, salida: r.uso?.salida ?? 0 };
+
+  const problemas = buscarProblemas(contenido, modoDe, ficha);
+  if (problemas.length) {
+    try {
+      const corregido = await pedirJson(ia, { instrucciones: pedidoDeCorreccion(contenido, problemas), esquema, maxTokens, esfuerzo: 'low', intentos: 1 });
+      contenido = structuredClone(corregido.contenido);
+      modelo = corregido.modelo ?? modelo;
+      uso.entrada += corregido.uso.entrada;
+      uso.salida += corregido.uso.salida;
+    } catch (err) {
+      // Si la corrección falla, se sigue con lo que había: el último recurso de abajo lo limpia.
+      if (!(err instanceof ErrorIA)) throw err;
+    }
+    // Último recurso: lo que siga mal se quita (la oración, o solo las palabras).
+    for (const p of buscarProblemas(contenido, modoDe, ficha)) {
+      const actual = leer(contenido, p.ruta);
+      if (typeof actual !== 'string') continue;
+      escribir(contenido, p.ruta, quitarProblemas(actual, { modo: p.modo, ficha }) || relleno(p.ruta));
+    }
+  }
+
+  // Notas: donde ella cuenta algo como propio. Junto a "haces" si lo hay; si no, en "notas"
+  // (del guion entero, o de cada red con notasEn).
+  for (const { ruta, texto: t } of textosDe(contenido)) {
+    const modo = modoDe(ruta);
+    if (modo !== 'con_camara' || ruta.at(-1) === 'haces') continue;
+    const { notas: deEste } = revisarTexto(t, { modo, ficha });
+    if (!deEste.length) continue;
+    const padre = leer(contenido, ruta.slice(0, -1));
+    if (padre && typeof padre.haces === 'string') {
+      if (!padre.haces.includes(NOTA_TESTIMONIO)) padre.haces = `${padre.haces} (${NOTA_TESTIMONIO})`;
+    } else {
+      const donde = leer(contenido, notasEn(ruta));
+      if (!donde || typeof donde !== 'object') continue;
+      donde.notas ??= [];
+      for (const n of deEste) if (!donde.notas.includes(n)) donde.notas.push(n);
+    }
+  }
+
+  return { ...r, contenido, modelo, uso };
+}
+
 // ── Las tres creaciones ────────────────────────────────────────────────────────
 
 // Ángulos posibles para un video. Cada vez que pide guiones le tocan tres distintos,
@@ -194,6 +310,8 @@ Va completo en los dos modos, con 4 o 5 momentos cada uno. No es el mismo texto 
 
 La "mejor hora" es una sugerencia general para hoy, con su porqué en una frase. Propón una hora ${FRANJAS[numero - 1]}, para que los tres videos de hoy no salgan a la misma hora. No conoces sus estadísticas: no la presentes como un dato seguro.
 
+${REGLAS_TIKTOK} ${REGLA_TESTIMONIO_REAL}
+
 Devuelve este JSON:
 {
   "titulo": "nombre corto del video, 6 palabras como mucho",
@@ -209,10 +327,12 @@ Devuelve este JSON:
   "mejorHora": { "hora": "7:30 p. m.", "motivo": "por qué esa hora, en una frase" }
 }`;
 
+  const ficha = fichaDe(producto);
   const partes = await Promise.all(
-    angulosPara(vecesAnteriores).map((angulo, i) =>
-      pedirJson(ia, { instrucciones: instruccionesPara(angulo, i + 1), esquema: esquemaGuion, maxTokens: 6000, esfuerzo: 'low' }),
-    ),
+    angulosPara(vecesAnteriores).map(async (angulo, i) => {
+      const r = await pedirJson(ia, { instrucciones: instruccionesPara(angulo, i + 1), esquema: esquemaGuion, maxTokens: 6000, esfuerzo: 'low' });
+      return revisarYCorregir(ia, r, { esquema: esquemaGuion, modoDe: MODOS_CAMPOS.guion, ficha, maxTokens: 6000 });
+    }),
   );
 
   return {
@@ -225,7 +345,7 @@ Devuelve este JSON:
   };
 }
 
-export function generarEnVivo(ia, { perfil, producto, ahora }) {
+export async function generarEnVivo(ia, { perfil, producto, ahora }) {
   const requisito =
     perfil.seguidores < SEGUIDORES_PARA_CARRITO
       ? 'Ella todavía no llega a 1.000 seguidores, que es lo que TikTok pide para hacer un en vivo: escríbelo de forma que también le sirva para un en vivo en Instagram o en Facebook, sin mencionar el carrito de TikTok.'
@@ -241,6 +361,8 @@ Escribe el guion completo de un en vivo de 20 a 30 minutos para mostrar este pro
 
 Es su apoyo para no quedarse en blanco: dile qué decir casi palabra por palabra, en 6 bloques con su tiempo, cada uno de tres a cinco frases. Incluye cómo saludar a quien entra, cómo mostrar el producto, cómo responder cuando preguntan y cómo despedirse. Agrega 3 o 4 preguntas frecuentes; si la respuesta depende de un dato que no tienes (precio, envío), dile dónde mirarlo en vez de inventarlo.
 
+${REGLAS_TIKTOK} ${REGLA_TESTIMONIO_REAL}
+
 Devuelve este JSON:
 {
   "titulo": "título corto del en vivo",
@@ -255,7 +377,8 @@ Devuelve este JSON:
   "cierre": "cómo despedirse"
 }`;
 
-  return pedirJson(ia, { instrucciones, esquema: esquemaEnVivo, maxTokens: 12000, esfuerzo: 'low' });
+  const r = await pedirJson(ia, { instrucciones, esquema: esquemaEnVivo, maxTokens: 12000, esfuerzo: 'low' });
+  return revisarYCorregir(ia, r, { esquema: esquemaEnVivo, modoDe: MODOS_CAMPOS.enVivo, ficha: fichaDe(producto), maxTokens: 12000 });
 }
 
 export function generarRespuestas(ia, { perfil, producto, ahora }) {
@@ -440,6 +563,8 @@ Idea de este video: ${idea}${enPartes}
    - "conCamara": ella habla a la cámara antes o después del clip; "dices" y "haces".
    - "sinCamara": el clip del producto con su voz encima; "seVe" (lo que se ve en el clip: el producto y el movimiento de cámara) y "seEscucha". Su cara no sale.
    - Lo que se DICE tiene que llenar los ${segundos} segundos hablando con calma, sin quedar en silencio ni pasarse: sumando todos los momentos, entre ${Math.round((segundos / 10) * PALABRAS_VOZ_MIN_POR_10_S)} y ${Math.round((segundos / 10) * PALABRAS_VOZ_POR_10_S)} palabras en "seEscucha" y entre ${Math.round((segundos / 10) * PALABRAS_VOZ_MIN_POR_10_S)} y ${Math.round((segundos / 10) * PALABRAS_VOZ_POR_10_S)} palabras en "dices". Frases cortas y completas, repartidas en todo el clip (también en los últimos segundos).
+   - ${REGLAS_TIKTOK}
+   - ${REGLA_SIN_TESTIMONIO} En "conCamara" habla ella: ${REGLA_TESTIMONIO_REAL}
 3. "textoEnPantalla": un texto corto para poner encima del clip, o vacío.
 4. "titulo": nombre corto del video, en español.${parte ? '\n5. "gancho": la frase corta que engancha al empezar este clip (la dice su voz o va en pantalla), en español.' : ''}
 
@@ -452,7 +577,8 @@ Devuelve este JSON:
   "textoEnPantalla": ""${parte ? ',\n  "gancho": ""' : ''}
 }`;
 
-  const r = await pedirJson(ia, { instrucciones, esquema: esquemaVideo, maxTokens: 4000, esfuerzo: 'low' });
+  const escrito = await pedirJson(ia, { instrucciones, esquema: esquemaVideo, maxTokens: 4000, esfuerzo: 'low' });
+  const r = await revisarYCorregir(ia, escrito, { esquema: esquemaVideo, modoDe: MODOS_CAMPOS.video, ficha: fichaDe(producto), maxTokens: 4000 });
   // Cierre fijo en todos los prompts (en positivo) y el movimiento de cámara de este clip.
   return { ...r, contenido: { ...r.contenido, prompt: armarPromptVideo(r.contenido.prompt, movimiento) } };
 }
@@ -487,7 +613,7 @@ const ARROBA = { instagram: 'Instagram', facebook: 'Facebook', pinterest: 'Pinte
  * Textos del guion adaptados a las redes que ella marcó (Instagram, Facebook y/o Pinterest).
  * TikTok no: el guion ya trae su texto y sus hashtags.
  */
-export function generarTextosRedes(ia, { perfil, producto, guion, redes, ahora }) {
+export async function generarTextosRedes(ia, { perfil, producto, guion, redes, ahora }) {
   const usuarios = [
     perfil.usuario_tiktok ? `TikTok: @${perfil.usuario_tiktok}` : null,
     ...redes.map((r) => (perfil[`usuario_${r}`] ? `${ARROBA[r]}: @${perfil[`usuario_${r}`]}` : null)),
@@ -509,6 +635,7 @@ Reglas:
 - Sobre este producto y este video. Las mismas reglas de honestidad: nada inventado y nada de promesas.
 - Si encaja, puedes invitar a seguirla usando sus cuentas de arriba, tal cual están escritas. No inventes cuentas, enlaces ni códigos de descuento.
 - En Instagram, Facebook y Pinterest no existe el carrito de TikTok: no digas "toca el carrito".
+- ${REGLAS_TIKTOK} ${REGLA_TESTIMONIO_REAL}
 
 Devuelve este JSON, solo con estas redes (${redes.join(', ')}):
 {
@@ -518,7 +645,9 @@ ${redes
 }`;
 
   const esquema = z.object(Object.fromEntries(redes.map((r) => [r, ESQUEMAS_RED[r]])));
-  return pedirJson(ia, { instrucciones, esquema, maxTokens: 3000, esfuerzo: 'low' });
+  const r = await pedirJson(ia, { instrucciones, esquema, maxTokens: 3000, esfuerzo: 'low' });
+  // Las notas van dentro de cada red (contenido.instagram.notas), no junto a las redes.
+  return revisarYCorregir(ia, r, { esquema, modoDe: MODOS_CAMPOS.redes, ficha: fichaDe(producto), maxTokens: 3000, notasEn: (ruta) => ruta.slice(0, 1) });
 }
 
 // ── Parte 6: el plan de su Vitrina (solo Pro, sin créditos extra) ──────────────

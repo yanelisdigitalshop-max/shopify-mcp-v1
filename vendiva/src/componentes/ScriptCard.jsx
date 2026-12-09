@@ -54,6 +54,26 @@ export function BotonCopiar({ texto, children = 'Copiar', etiqueta, className = 
   );
 }
 
+/**
+ * Notas del revisor de guiones (server/ia/revisor.js): frases que ella cuenta como propias.
+ * Según las reglas de TikTok, solo puede decirlas si de verdad usó el producto.
+ */
+export function NotasRevisor({ notas }) {
+  if (!notas?.length) return null;
+  return (
+    <div className="rounded-2xl bg-amber-50 p-4 ring-1 ring-inset ring-amber-200">
+      <p className="text-xs font-bold uppercase tracking-[0.1em] text-amber-900">Ojo, según las reglas de TikTok</p>
+      <ul className="mt-1.5 space-y-1">
+        {notas.map((n) => (
+          <li key={n} className="text-base leading-snug text-stone-800">
+            {n}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 const MODOS = [
   { id: 'conCamara', nombre: 'Con cámara', icono: Video },
   { id: 'sinCamara', nombre: 'Sin cámara', icono: Hand },
@@ -180,6 +200,7 @@ export function ScriptCard({ numero, guion, modo, alCambiarModo, abiertoAlInicio
             ))}
           </ol>
           {modo === 'sinCamara' && <p className="text-sm text-stone-500">En este modo tu cara no sale: solo tus manos, el producto y tu voz.</p>}
+          <NotasRevisor notas={guion.notas} />
           <BotonCopiar texto={() => guionComoTexto(guion, modo)} etiqueta={`Copiar el guion ${numero}`} className="w-full">
             Copiar este guion
           </BotonCopiar>

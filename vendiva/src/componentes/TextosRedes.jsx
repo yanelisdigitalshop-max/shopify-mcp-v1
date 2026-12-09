@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { ChevronDown, Share2 } from 'lucide-react';
 import { COSTOS_CREDITOS, REDES, REDES_CON_TEXTO } from '../../shared/datos.js';
 import { CreditNotice } from './CreditNotice.jsx';
-import { BotonCopiar } from './ScriptCard.jsx';
+import { BotonCopiar, NotasRevisor } from './ScriptCard.jsx';
 import { Boton } from './base.jsx';
 import { useAccion, useEstado } from '../estado/Estado.jsx';
 
@@ -33,6 +33,11 @@ function TextoDeRed({ red, t }) {
           <p className="mt-1.5 whitespace-pre-line text-base leading-relaxed text-stone-800">{t.texto}</p>
           {t.hashtags?.length > 0 && <p className="mt-2 break-words text-base font-medium text-orange-800">{t.hashtags.join(' ')}</p>}
         </>
+      )}
+      {t.notas?.length > 0 && (
+        <div className="mt-3">
+          <NotasRevisor notas={t.notas} />
+        </div>
       )}
       <BotonCopiar texto={textoDeRed(red, t)} etiqueta={`Copiar el texto para ${nombreRed(red)}`} className="mt-3 w-full">
         {red === 'pinterest' ? 'Copiar título y descripción' : 'Copiar texto y hashtags'}
