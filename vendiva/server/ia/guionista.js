@@ -355,7 +355,24 @@ export const LARGO_PROMPT_RUNWAY = 1000;
  * sirve que le digan "no" y puede dibujar justo lo que se niega).
  */
 export const CIERRE_PROMPT_VIDEO =
-  'Medium shot: the whole product stands alone and perfectly still in the center of the frame, exactly as in the photo, sealed and closed as sold, filling about half of the frame height with clean space all around it. Its front label faces the camera and stays fully visible and sharp. The camera keeps the same distance the whole time and moves slowly and smoothly in one simple motion.';
+  'Medium shot: the whole product stands alone and perfectly still in the center of the frame, exactly as in the photo, sealed and closed as sold, filling about half of the frame height with clean space all around it. Its front label faces the camera and stays fully visible and sharp. The camera keeps the same distance the whole time.';
+
+/**
+ * El movimiento de cámara lo decide la app, no Claude (prueba real del 9 dic 2026: Claude lo
+ * dejaba vago, "one simple motion", y Runway elegía solo). Va al final, después del cierre.
+ */
+export const MOVIMIENTOS_CAMARA = {
+  paneo: 'The camera pans slowly and smoothly from left to right in front of the product.',
+  giro: 'The camera orbits slowly and smoothly around the product and ends with the front label facing the camera.',
+};
+const MOVIMIENTO_DE_IDEA = { corto: ['paneo', 'giro', 'paneo'], desde_foto: ['paneo', 'giro', 'paneo'] };
+
+/** Qué movimiento hace este clip. En el video de 20 s, el clip 2 hace el otro (paneo <-> giro). */
+export function movimientoDelClip(tipo, indice, parte = null) {
+  const base = MOVIMIENTO_DE_IDEA[tipo]?.[indice - 1] ?? 'paneo';
+  if (parte?.numero === 2) return base === 'paneo' ? 'giro' : 'paneo';
+  return base;
+}
 
 // Frases de acercamiento que Claude puede escribir aunque se le pida que no (el producto salía
 // demasiado cerca): se quitan del prompt antes de mandarlo a Runway.
@@ -363,13 +380,43 @@ const ACERCAMIENTO = /\b(push(es|ing)?[- ]in|zoom(s|ing|ed)?\b|close[- ]?ups?\b|
 
 /** Quita del prompt las frases que acercan la cámara al producto. */
 export function sinAcercamientos(prompt) {
-  const frases = String(prompt).match(/[^.!?]+[.!?]*\s*/g) ?? [];
-  return frases.filter((f) => !ACERCAMIENTO.test(f)).join('').trim();
+  return frasesDe(prompt).filter((f) => !ACERCAMIENTO.test(f)).join('').trim();
+}
+
+const frasesDe = (texto) => String(texto).match(/[^.!?]+[.!?]*\s*/g) ?? [];
+
+// Frases que niegan algo ("no text, no logos"): la IA de video puede dibujar justo lo que se niega.
+const NEGACION = /\b(no|not|without|never|nothing|none|nor)\b|n't\b/i;
+// La cámara y el encuadre los pone el cierre: si Claude los escribe, se repiten o se contradicen.
+const CAMARA_O_ENCUADRE = /\b(camera|shot|frame|framed|framing)\b/i;
+
+/**
+ * Lo que escribió Claude, listo para ir antes del cierre: sin acercamientos, sin negaciones,
+ * sin cámara ni encuadre, y recortado por frases completas (nunca a media palabra) hasta `max`.
+ */
+export function prepararPromptPropio(prompt, max) {
+  let salida = '';
+  for (const f of frasesDe(sinAcercamientos(prompt))) {
+    const frase = f.trim();
+    if (!frase || NEGACION.test(frase) || CAMARA_O_ENCUADRE.test(frase)) continue;
+    const junto = salida ? `${salida} ${frase}` : frase;
+    if (junto.length > max) break;
+    salida = junto;
+  }
+  return salida;
+}
+
+/** El prompt completo que va a Runway: lo de Claude + el cierre fijo + el movimiento de este clip. */
+export function armarPromptVideo(propio, movimiento) {
+  const final = `${CIERRE_PROMPT_VIDEO} ${MOVIMIENTOS_CAMARA[movimiento]}`;
+  const texto = prepararPromptPropio(propio, LARGO_PROMPT_RUNWAY - final.length - 1);
+  return texto ? `${texto} ${final}` : final;
 }
 
 export async function generarPlanVideo(ia, { perfil, producto, tipo, indice, segundos, ahora, parte = null }) {
   const idea = IDEAS_VIDEO[tipo][indice - 1];
-  // parte = { numero: 1 | 2, anterior?: plan del clip 1 } solo en los videos de 20 s (2 clips).
+  const movimiento = movimientoDelClip(tipo, indice, parte);
+  // parte ={ numero: 1 | 2, anterior?: plan del clip 1 } solo en los videos de 20 s (2 clips).
   const enPartes = parte
     ? `\n\nEste video de ${segundos * 2} segundos se hace con 2 clips de ${segundos} segundos que se unen en uno solo. ${PAPEL_DEL_CLIP[parte.numero]}${
         parte.anterior ? `\nAsí es el clip 1 (para que este siga la misma historia): "${parte.anterior.titulo}". Prompt del clip 1: ${parte.anterior.prompt}` : ''
@@ -380,15 +427,13 @@ export async function generarPlanVideo(ia, { perfil, producto, tipo, indice, seg
 Vamos a crear un video vertical de ${segundos} segundos con una IA de video (Runway) a partir de la FOTO de este producto. El video sale sin sonido; ella le pone su voz.
 Idea de este video: ${idea}${enPartes}
 
-1. "prompt": las instrucciones para la IA de video, EN INGLÉS, de 300 a 700 caracteres. Reglas:
+1. "prompt": las instrucciones para la IA de video, EN INGLÉS, de 200 a 450 caracteres, en frases cortas y completas. Reglas:
    - SOLO EL PRODUCTO en pantalla: sin manos, sin personas, sin caras, sin avatar. Nadie lo toca, lo sostiene ni lo aplica en la piel.
    - El producto queda QUIETO e igual que en la foto: misma forma, colores, empaque y tapa. No inventes partes, logos ni letras.
    - NADA de abrir el frasco: la tapa puesta, la bomba o el gotero sin tocar, nada se derrama ni sale del envase.
-   - UN SOLO movimiento de cámara, simple y lento: giro suave alrededor del producto (slow orbit) o paneo despacio (slow pan). La cámara NO se acerca ni hace zoom: se queda a la misma distancia todo el video.
-   - Plano medio: el producto ENTERO en el cuadro, de arriba abajo, ocupando más o menos la mitad del alto, con espacio alrededor. La etiqueta DE FRENTE a la cámara. Nada de primeros planos.
-   - Formato vertical, ${segundos} segundos, buena luz suave, fondo limpio de casa.
-   - Sin texto agregado en la imagen, sin subtítulos, sin marcas de agua.
-   - Describe SOLO lo que se ve (el producto quieto y cómo se mueve la cámara), en presente. No escribas palabras como hands, fingers, person, skin, face, open, pump o cap, ni siquiera para negarlas: la IA de video puede dibujarlas igual.
+   - La CÁMARA y el ENCUADRE ya están decididos y los agregamos nosotros al final: plano medio, el producto entero ocupando más o menos la mitad del alto, la etiqueta de frente, la cámara a la misma distancia todo el video y este movimiento: ${movimiento === 'giro' ? 'giro suave alrededor del producto (slow orbit)' : 'paneo despacio de izquierda a derecha (slow pan)'}. Tú NO escribas nada de cámara, encuadre ni distancia (ni las palabras camera, shot o frame).
+   - Formato vertical, ${segundos} segundos, buena luz suave, fondo limpio y liso de casa.
+   - Describe SOLO el producto quieto, la superficie, la escena y la luz, en presente y TODO EN POSITIVO: di lo que sí se ve (por ejemplo "a plain, clean background"). No uses no, not, without, never ni nothing, y no escribas palabras como hands, fingers, person, skin, face, open, pump, cap, text, subtitles, watermark o logo, ni siquiera para negarlas: la IA de video puede dibujarlas igual.
 2. El guion para usar este clip, en los dos modos (2 a 4 momentos, sumando unos ${segundos} segundos):
    - "conCamara": ella habla a la cámara antes o después del clip; "dices" y "haces".
    - "sinCamara": el clip del producto con su voz encima; "seVe" (lo que se ve en el clip: el producto y el movimiento de cámara) y "seEscucha". Su cara no sale.
@@ -406,9 +451,8 @@ Devuelve este JSON:
 }`;
 
   const r = await pedirJson(ia, { instrucciones, esquema: esquemaVideo, maxTokens: 4000, esfuerzo: 'low' });
-  // Cierre fijo en todos los prompts: repite las reglas en positivo, aunque Claude se desvíe.
-  const propio = sinAcercamientos(r.contenido.prompt).slice(0, LARGO_PROMPT_RUNWAY - CIERRE_PROMPT_VIDEO.length - 1).trim();
-  return { ...r, contenido: { ...r.contenido, prompt: `${propio} ${CIERRE_PROMPT_VIDEO}` } };
+  // Cierre fijo en todos los prompts (en positivo) y el movimiento de cámara de este clip.
+  return { ...r, contenido: { ...r.contenido, prompt: armarPromptVideo(r.contenido.prompt, movimiento) } };
 }
 
 // ── Parte 6: textos para sus otras redes (1 crédito de texto por red) ──────────

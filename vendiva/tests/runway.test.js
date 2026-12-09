@@ -86,6 +86,12 @@ test('sin llave: no llama a nadie', async () => {
 // Runway rechaza promptImage (400) si el servidor de la foto no manda Content-Length,
 // redirige o no responde a HEAD. Por eso la foto se baja aquí y se manda como data URI.
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+// Carpeta temporal que sirve en Windows, Mac y Linux (mktemp no existe en Windows).
+const carpetaTemporal = () => fs.mkdtempSync(path.join(os.tmpdir(), 'vendiva-foto-'));
 
 const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, ...Buffer.alloc(200, 1)]);
 const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...Buffer.alloc(100, 2)]);
@@ -138,10 +144,10 @@ test('foto: GIF, enlace roto, muy grande, sin conexión o sin https: error claro
 });
 
 test('foto: una foto real de 800 x 800 (como las de FastMoss) entra de sobra en el límite de Runway', async () => {
-  const carpeta = execFileSync('mktemp', ['-d']).toString().trim();
-  const archivo = `${carpeta}/foto.jpg`;
+  const carpeta = carpetaTemporal();
+  const archivo = path.join(carpeta, 'foto.jpg');
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=800x800', '-frames:v', '1', '-q:v', '2', archivo]);
-  const bytes = (await import('node:fs')).readFileSync(archivo);
+  const bytes = fs.readFileSync(archivo);
   const uri = await fotoComoDataUri('https://s.500fd.com/x.jpeg', { pedir: async () => new Response(bytes, { status: 200 }) });
   assert.match(uri, /^data:image\/jpeg;base64,/);
   assert.ok(uri.length < 5 * 1024 * 1024, `data URI de ${uri.length} caracteres`);
@@ -159,14 +165,13 @@ test('si Runway rechaza la foto, el registro del servidor dice qué campo rechaz
 
 test('foto: una foto cuadrada se pone ENTERA en un cuadro vertical, para que el producto no salga recortado ni demasiado cerca', async () => {
   const { fotoVertical, FOTO_VERTICAL } = await import('../server/servicios/mezcla.js');
-  const fs = await import('node:fs');
-  const carpeta = execFileSync('mktemp', ['-d']).toString().trim();
+  const carpeta = carpetaTemporal();
   const medidas = (b) => {
-    fs.writeFileSync(`${carpeta}/revisar.jpg`, b);
-    return execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', `${carpeta}/revisar.jpg`]).toString().trim();
+    fs.writeFileSync(path.join(carpeta, 'revisar.jpg'), b);
+    return execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', path.join(carpeta, 'revisar.jpg')]).toString().trim();
   };
   for (const [tam, formato] of [['800x800', 'jpg'], ['1200x600', 'png'], ['600x900', 'webp']]) {
-    const archivo = `${carpeta}/foto.${formato}`;
+    const archivo = path.join(carpeta, `foto.${formato}`);
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `testsrc=size=${tam}`, '-frames:v', '1', archivo]);
     const vertical = await fotoVertical(fs.readFileSync(archivo));
     assert.equal(tipoDeFoto(vertical), 'image/jpeg', tam);
@@ -175,7 +180,7 @@ test('foto: una foto cuadrada se pone ENTERA en un cuadro vertical, para que el 
   assert.equal(await fotoVertical(Buffer.from('no es una foto')), null, 'si no se puede, null (se usa la original)');
 
   // fotoComoDataUri usa la foto encuadrada; si el encuadre falla, la original.
-  const bytes = fs.readFileSync(`${carpeta}/foto.jpg`);
+  const bytes = fs.readFileSync(path.join(carpeta, 'foto.jpg'));
   const pedir = async () => new Response(bytes, { status: 200 });
   const uri = await fotoComoDataUri('https://s.500fd.com/x.jpeg', { pedir, encuadrar: fotoVertical });
   assert.equal(medidas(Buffer.from(uri.split(',')[1], 'base64')), '720,1280');

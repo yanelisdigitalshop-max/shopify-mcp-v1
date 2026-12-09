@@ -2,7 +2,17 @@
 // las manos se fundían, la etiqueta se torcía y la bomba del frasco desaparecía).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CIERRE_PROMPT_VIDEO, IDEAS_VIDEO, LARGO_PROMPT_RUNWAY, generarPlanVideo, sinAcercamientos } from '../server/ia/guionista.js';
+import {
+  CIERRE_PROMPT_VIDEO,
+  IDEAS_VIDEO,
+  LARGO_PROMPT_RUNWAY,
+  MOVIMIENTOS_CAMARA,
+  armarPromptVideo,
+  generarPlanVideo,
+  movimientoDelClip,
+  prepararPromptPropio,
+  sinAcercamientos,
+} from '../server/ia/guionista.js';
 
 const perfil = { nicho: 'Belleza', seguidores: 294, modo_grabacion: 'sin_camara' };
 const producto = { nombre: 'Lightweight Sheer Melody & Berry Glossy Facial Serum' };
@@ -34,11 +44,14 @@ test('las reglas del prompt: solo el producto, cámara simple, etiqueta de frent
     await pedir(ia, { parte });
     const pedido = ia.pedidos[0];
     assert.match(pedido, /SOLO EL PRODUCTO en pantalla: sin manos, sin personas, sin caras, sin avatar\. Nadie lo toca, lo sostiene ni lo aplica en la piel/);
-    assert.match(pedido, /UN SOLO movimiento de cámara, simple y lento: giro suave alrededor del producto \(slow orbit\) o paneo despacio \(slow pan\)\. La cámara NO se acerca ni hace zoom/);
-    assert.match(pedido, /Plano medio: el producto ENTERO en el cuadro, de arriba abajo, ocupando más o menos la mitad del alto, con espacio alrededor\. La etiqueta DE FRENTE a la cámara\. Nada de primeros planos/);
+    assert.match(pedido, /La CÁMARA y el ENCUADRE ya están decididos y los agregamos nosotros al final: plano medio, el producto entero ocupando más o menos la mitad del alto, la etiqueta de frente, la cámara a la misma distancia/);
+    assert.match(pedido, /Tú NO escribas nada de cámara, encuadre ni distancia/);
+    assert.match(pedido, /TODO EN POSITIVO/);
+    assert.match(pedido, /de 200 a 450 caracteres/);
+    assert.doesNotMatch(pedido, /Sin texto agregado en la imagen, sin subtítulos, sin marcas de agua/, 'esa regla hacía que Claude escribiera "no text, no subtitles"');
     assert.doesNotMatch(pedido, /push-in|se acerca despacio|Acercamiento lento/, 'sin acercamientos: el producto salía demasiado cerca');
     assert.match(pedido, /NADA de abrir el frasco: la tapa puesta, la bomba o el gotero sin tocar/);
-    assert.match(pedido, /No escribas palabras como hands, fingers, person, skin, face, open, pump o cap, ni siquiera para negarlas/);
+    assert.match(pedido, /no escribas palabras como hands, fingers, person, skin, face, open, pump, cap, text, subtitles, watermark o logo, ni siquiera para negarlas/);
     assert.match(pedido, /Lo que se DICE tiene que llenar los 10 segundos hablando con calma, sin quedar en silencio ni pasarse: sumando todos los momentos, entre 15 y 18 palabras en .{1,3}seEscucha.{1,3} y entre 15 y 18 palabras en .{1,3}dices/);
     assert.doesNotMatch(pedido, /como mucho se ven manos/);
     assert.doesNotMatch(pedido, /unas manos lo usan/);
@@ -63,13 +76,49 @@ test('las ideas de los videos cortos son solo el producto con un movimiento de c
 
 test('todo prompt que va a Runway termina con el cierre fijo y no pasa de 1.000 caracteres', async () => {
   assert.doesNotMatch(CIERRE_PROMPT_VIDEO, /\b(hands?|fingers?|person|people|skin|face|open|pump|cap)\b/i, 'el cierre no nombra lo que no debe salir');
-  // Prompt normal.
+  // Prompt normal (video corto 1 = paneo).
   let r = await pedir(iaQueResponde('The serum bottle stands on a marble counter. The camera pushes in slowly.'));
-  assert.equal(r.contenido.prompt, `The serum bottle stands on a marble counter. ${CIERRE_PROMPT_VIDEO}`, 'sin la frase de acercamiento');
+  assert.equal(r.contenido.prompt, `The serum bottle stands on a marble counter. ${CIERRE_PROMPT_VIDEO} ${MOVIMIENTOS_CAMARA.paneo}`, 'sin la frase de acercamiento');
   // Prompt largo (950, el máximo que se acepta de Claude): se recorta lo de Claude, nunca el cierre.
-  r = await pedir(iaQueResponde('x'.repeat(950)));
+  r = await pedir(iaQueResponde('Soft daylight on a marble counter. '.repeat(27)));
   assert.ok(r.contenido.prompt.length <= LARGO_PROMPT_RUNWAY, `${r.contenido.prompt.length}`);
-  assert.ok(r.contenido.prompt.endsWith(CIERRE_PROMPT_VIDEO));
+  assert.ok(r.contenido.prompt.endsWith(`${CIERRE_PROMPT_VIDEO} ${MOVIMIENTOS_CAMARA.paneo}`));
+});
+
+test('el recorte es por frases completas: nunca a media palabra (prueba real: "around the p")', () => {
+  const largo = Array.from({ length: 20 }, (_, i) => `The bottle ${i} rests on a light marble counter in soft daylight.`).join(' ');
+  for (const mov of ['paneo', 'giro']) {
+    const p = armarPromptVideo(largo, mov);
+    assert.ok(p.length <= LARGO_PROMPT_RUNWAY, `${p.length}`);
+    const propio = p.slice(0, p.indexOf(CIERRE_PROMPT_VIDEO)).trim();
+    assert.match(propio, /daylight\.$/, 'lo de Claude termina en una frase completa');
+  }
+  // Una sola frase que no cabe: se queda solo el cierre, sin pedazos.
+  assert.equal(armarPromptVideo('a'.repeat(900) + '.', 'giro'), `${CIERRE_PROMPT_VIDEO} ${MOVIMIENTOS_CAMARA.giro}`);
+});
+
+test('se quitan las negaciones y lo de cámara o encuadre que escribe Claude (lo pone el cierre)', () => {
+  assert.equal(
+    prepararPromptPropio(
+      'A serum on a light counter. Clean background, no added text, no subtitles. Everything stays still, nothing moves. Medium shot: the bottle fits in frame. The camera orbits slowly. Soft warm daylight.',
+      1000,
+    ),
+    'A serum on a light counter. Soft warm daylight.',
+  );
+  assert.doesNotMatch(CIERRE_PROMPT_VIDEO, /\b(no|not|without|never|nothing)\b/i);
+  assert.doesNotMatch(CIERRE_PROMPT_VIDEO, /one simple motion/, 'el movimiento va escrito, no vago');
+});
+
+test('cada clip dice su movimiento de cámara; en el video de 20 s el clip 2 hace el otro', async () => {
+  assert.equal(movimientoDelClip('corto', 1), 'paneo');
+  assert.equal(movimientoDelClip('corto', 2), 'giro');
+  assert.equal(movimientoDelClip('corto', 1, { numero: 1 }), 'paneo');
+  assert.equal(movimientoDelClip('corto', 1, { numero: 2 }), 'giro');
+  assert.equal(movimientoDelClip('corto', 2, { numero: 2 }), 'paneo');
+  const ia = iaQueResponde('A serum on a light counter.');
+  const r = await pedir(ia, { parte: { numero: 2, anterior: plan('clip uno') } });
+  assert.match(ia.pedidos[0], /giro suave alrededor del producto \(slow orbit\)/);
+  assert.ok(r.contenido.prompt.endsWith(MOVIMIENTOS_CAMARA.giro));
 });
 
 test('las frases que acercan la cámara se quitan del prompt (el producto salía demasiado cerca)', () => {
