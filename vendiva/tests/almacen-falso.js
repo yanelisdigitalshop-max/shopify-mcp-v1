@@ -4,7 +4,7 @@ import { ErrorAlmacen } from '../server/fuentes/almacen.js';
 
 export function crearAlmacenFalso() {
   const archivos = new Map(); // clave -> { bytes, tipo }
-  const control = { lista: true, fallarSubir: null };
+  const control = { lista: true, fallarSubir: null, fallarBorrar: null };
   return {
     archivos,
     control,
@@ -30,6 +30,7 @@ export function crearAlmacenFalso() {
       return { cuerpo: Readable.from([parte]), tamano: parte.length, rango: contentRange, tipo: a.tipo };
     },
     async borrar(clave) {
+      if (control.fallarBorrar) throw control.fallarBorrar;
       archivos.delete(clave);
     },
     async borrarPrefijo(prefijo) {

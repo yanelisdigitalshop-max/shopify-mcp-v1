@@ -1,5 +1,6 @@
 // Paso 3 del plan de TikTok (docs/plan-seguridad-tiktok.md): antes de descargar, ella dice si el
 // producto se ve igual que el real. "Sí" deja seguir; "No" no descarga y devuelve lo pagado una sola vez.
+import crypto from 'node:crypto';
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { levantar, cuentaNueva } from './ayuda.js';
@@ -7,7 +8,7 @@ import { crearIaFalsa } from './ia-falsa.js';
 import { crearRunwayFalso } from './runway-falso.js';
 import { crearFastmossFalso } from './fastmoss-falso.js';
 import { revisarVideos } from '../server/servicios/videos.js';
-import { REVISION_PRODUCTO } from '../shared/datos.js';
+import { MAX_DEVOLUCIONES_DISTINTO_MES, REVISION_PRODUCTO } from '../shared/datos.js';
 
 let s;
 let rw;
@@ -147,4 +148,91 @@ test('solo en sus propios videos, con sesión, y con una respuesta clara', async
     body: JSON.stringify({ igual: true }),
   });
   assert.equal(sinSesion.status, 401);
+});
+
+// ── Tope: MAX_DEVOLUCIONES_DISTINTO_MES devoluciones por "producto distinto" al mes ──────────
+
+/** Una cuenta (plan esencial, con créditos de sobra) con `n` videos listos del mismo producto. */
+async function variosVideos(n) {
+  const c = s.cliente();
+  const usuariaId = (await c.post('/api/cuenta/registro', cuentaNueva())).json.estado.usuaria.id;
+  await c.patch('/api/perfil', { nicho: 'Belleza', seguidores: 340, modoGrabacion: 'sin_camara', objetivo: 'primeros_1000', onboardingCompleto: true });
+  await s.db.query("update usuarias set plan = 'esencial', periodo_creditos = '2000-01' where id = $1", [usuariaId]);
+  await estado(c); // se renueva el mes
+  await s.db.query('update usuarias set creditos_video_plan = 500 where id = $1', [usuariaId]);
+  const b = (await c.post('/api/buscador', { consulta: 'serum' })).json.busqueda;
+  const productoId = (await c.post(`/api/buscador/${b.id}/guardar`, { indice: 0 })).json.productoId;
+  for (let i = 1; i <= n; i++) {
+    const p = await c.post(`/api/productos/${productoId}/videos`, { tipo: 'corto', indice: i, costoAceptado: 20 });
+    assert.equal(p.estado, 201, JSON.stringify(p.json));
+  }
+  rw.terminarProcesando('listo');
+  await revisarVideos({ db: s.db, runway: rw });
+  const ids = (await estado(c)).videos[productoId].corto.filter(Boolean).map((v) => v.id); // los lugares vacíos vienen en null
+  assert.equal(ids.length, n);
+  return { c, usuariaId, ids };
+}
+
+test(`el tope es ${MAX_DEVOLUCIONES_DISTINTO_MES} al mes: después se guarda la respuesta y no se descarga, pero no se devuelve`, async () => {
+  assert.equal(MAX_DEVOLUCIONES_DISTINTO_MES, 2);
+  const { c, usuariaId, ids } = await variosVideos(3);
+  const [uno, dos, tres] = ids;
+  assert.equal((await revisar(c, uno, false)).json.creditosDevueltos, 20);
+  assert.equal((await revisar(c, dos, false)).json.creditosDevueltos, 20);
+  const antes = (await estado(c)).creditos.video.total;
+  const r = await revisar(c, tres, false);
+  assert.equal(r.estado, 200, JSON.stringify(r.json));
+  assert.deepEqual({ creditos: r.json.creditosDevueltos, gratis: r.json.gratisDevuelto, limite: r.json.limiteAlcanzado }, { creditos: 0, gratis: false, limite: true });
+  assert.equal(r.json.estado.creditos.video.total, antes, 'no se devolvió nada');
+  assert.equal((await fila(tres)).producto_revision, 'distinto', 'la respuesta sí se guardó');
+  const d = await bajar(c, tres);
+  assert.equal(d.status, 409);
+  assert.equal((await d.json()).error.codigo, 'PRODUCTO_DISTINTO');
+  const devueltos = (await movimientos(usuariaId)).filter((m) => m.motivo === 'devolucion_producto_distinto');
+  assert.equal(devueltos.length, 2);
+  // El mensaje para ella lo explica en palabras simples.
+  assert.match(REVISION_PRODUCTO.sinDevolucionLimite, /Este mes ya te devolvimos 2 videos/);
+});
+
+test('el tope cuenta también los videos gratis devueltos', async () => {
+  const { c, usuariaId, ids } = await variosVideos(2);
+  // Este mes ya se le devolvieron: un video gratis y un video pagado (de otra vez).
+  await s.db.query(
+    "insert into historial (id, usuaria_id, tipo, detalle) values ($1, $2, 'video_producto_distinto', '{\"gratis\": true, \"creditos\": 0}'::jsonb)",
+    [crypto.randomUUID(), usuariaId],
+  );
+  assert.equal((await revisar(c, ids[0], false)).json.creditosDevueltos, 20, 'la segunda devolución del mes sí');
+  const r = await revisar(c, ids[1], false);
+  assert.equal(r.json.limiteAlcanzado, true);
+  assert.equal(r.json.creditosDevueltos, 0);
+});
+
+test('el tope también frena el video gratis: no vuelve, y el mes que viene sí cuenta de cero', async () => {
+  const { c, usuariaId, id } = await videoListo({ plan: 'gratis' });
+  for (let i = 0; i < 2; i++) {
+    await s.db.query("insert into movimientos_creditos (id, usuaria_id, bolsa, cantidad, motivo, referencia) values ($1, $2, 'video_plan', 20, 'devolucion_producto_distinto', $3)", [
+      crypto.randomUUID(),
+      usuariaId,
+      crypto.randomUUID(),
+    ]);
+  }
+  const r = await revisar(c, id, false);
+  assert.equal(r.json.limiteAlcanzado, true);
+  assert.equal(r.json.gratisDevuelto, false);
+  assert.equal(r.json.estado.creditos.videoGratis.disponible, false, 'el video gratis no vuelve');
+
+  // Devoluciones del mes pasado no cuentan.
+  const otra = await variosVideos(1);
+  for (let i = 0; i < 2; i++) {
+    await s.db.query(
+      "insert into movimientos_creditos (id, usuaria_id, bolsa, cantidad, motivo, referencia, creado_en) values ($1, $2, 'video_plan', 20, 'devolucion_producto_distinto', $3, now() - interval '40 days')",
+      [crypto.randomUUID(), otra.usuariaId, crypto.randomUUID()],
+    );
+  }
+  assert.equal((await revisar(otra.c, otra.ids[0], false)).json.creditosDevueltos, 20);
+});
+
+test('"Sí, se ve igual" no cuenta para el tope ni lo necesita', async () => {
+  const { c, ids } = await variosVideos(3);
+  for (const id of ids) assert.equal((await revisar(c, id, true)).json.limiteAlcanzado, false);
 });

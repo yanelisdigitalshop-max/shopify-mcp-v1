@@ -22,7 +22,7 @@ import path from 'node:path';
 import { createWriteStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { DURACION_VIDEO_SEGUNDOS, LIMITES_GRATIS, planFrenaEnCero, videoDelPlan } from '../../shared/datos.js';
+import { DURACION_VIDEO_SEGUNDOS, LIMITES_GRATIS, MAX_DEVOLUCIONES_DISTINTO_MES, planFrenaEnCero, videoDelPlan } from '../../shared/datos.js';
 import { unirClips } from './mezcla.js';
 import { ErrorApp, noEncontrado, sinSesion } from '../errores.js';
 import { ErrorRunway } from '../fuentes/runway.js';
@@ -335,6 +335,7 @@ export async function guardarVideos({ db, runway, almacen, reloj = () => new Dat
   if (!almacen?.lista()) return 0;
   const { rows } = await db.query(
     `select * from videos where estado = 'listo' and archivo_clave is null and archivo_falla is null and archivo_intentos < $1
+        and producto_revision is distinct from 'distinto'
       order by actualizado_en limit $2`,
     [GUARDAR_INTENTOS, limite],
   );
@@ -369,6 +370,7 @@ export async function abrirGuardado({ db, almacen, usuariaId, videoId, rango = n
   if (!almacen?.lista()) return null;
   const v = (await db.query("select * from videos where id = $1 and usuaria_id = $2 and estado = 'listo'", [videoId, usuariaId])).rows[0];
   if (!v) throw noEncontrado('Ese video');
+  if (v.producto_revision === 'distinto') throw productoDistinto();
   if (!v.archivo_clave) return null;
   try {
     return await almacen.abrir(v.archivo_clave, rango);
@@ -573,40 +575,97 @@ export async function aceptarEtiquetasIA(db, { usuariaId, videoId, ahora }) {
 // del producto (confirmarlo en el Seller Center de TikTok). Antes de descargar, ella mira el video
 // y responde. Si se ve distinto fue un error de la IA: no se descarga y se le devuelve lo que pagó.
 
+/** Un video que ella dijo que se ve distinto ya no se ve, ni se descarga, ni se guarda. */
+function productoDistinto() {
+  return new ErrorApp(409, 'PRODUCTO_DISTINTO', 'Dijiste que el producto se ve distinto en este video, así que ya no se puede ver ni descargar. Puedes rehacerlo.');
+}
+
+/**
+ * Cuántas devoluciones por "producto distinto" lleva este mes (videos pagados con créditos
+ * más videos gratis devueltos). Hay un tope (MAX_DEVOLUCIONES_DISTINTO_MES) para que no se abuse.
+ */
+async function devolucionesDistintoDelMes(t, usuariaId, ahora) {
+  const periodo = periodoDe(ahora);
+  const desde = new Date(ahora.getTime() - 40 * 86400000); // basta para cubrir el mes; se filtra abajo
+  const conCreditos = (
+    await t.query(
+      "select referencia, min(creado_en) as creado_en from movimientos_creditos where usuaria_id = $1 and motivo = 'devolucion_producto_distinto' and creado_en >= $2 group by referencia",
+      [usuariaId, desde],
+    )
+  ).rows;
+  const gratis = (
+    await t.query("select creado_en from historial where usuaria_id = $1 and tipo = 'video_producto_distinto' and detalle->>'gratis' = 'true' and creado_en >= $2", [
+      usuariaId,
+      desde,
+    ])
+  ).rows;
+  return [...conCreditos, ...gratis].filter((r) => periodoDe(new Date(r.creado_en)) === periodo).length;
+}
+
 /**
  * Guarda su respuesta (una vez por video). Con "distinto", devuelve los créditos de video (o el
- * video gratis del mes) una sola vez, anotado en movimientos como 'devolucion_producto_distinto'.
- * @returns {{ revision: 'igual'|'distinto', creditosDevueltos: number, gratisDevuelto: boolean }}
+ * video gratis del mes) una sola vez, anotado en movimientos como 'devolucion_producto_distinto',
+ * hasta MAX_DEVOLUCIONES_DISTINTO_MES al mes. Después de ese tope se guarda la respuesta y el video
+ * no se descarga, pero no se devuelve nada (limiteAlcanzado). Con "distinto" se borra también la
+ * copia guardada en el almacén (si se puede; si no, igual ya no se entrega).
+ * @returns {{ revision: 'igual'|'distinto', creditosDevueltos: number, gratisDevuelto: boolean, limiteAlcanzado: boolean }}
  */
-export async function revisarProducto(db, { usuariaId, videoId, igual, ahora }) {
+export async function revisarProducto(db, { usuariaId, videoId, igual, ahora, almacen = null }) {
   const revision = igual ? 'igual' : 'distinto';
-  return db.tx(async (t) => {
+  const nada = { revision, creditosDevueltos: 0, gratisDevuelto: false, limiteAlcanzado: false };
+  const resultado = await db.tx(async (t) => {
     const v = (await t.query("select * from videos where id = $1 and usuaria_id = $2 and estado = 'listo' for update", [videoId, usuariaId])).rows[0];
     if (!v) throw noEncontrado('Ese video');
     if (v.producto_revision) {
       // Repetir la misma respuesta (por ejemplo, un toque doble) no cambia nada.
-      if (v.producto_revision === revision) return { revision, creditosDevueltos: 0, gratisDevuelto: false };
+      if (v.producto_revision === revision) return { ...nada, archivoClave: null };
       throw new ErrorApp(409, 'YA_REVISADO', 'Ya respondiste cómo se ve el producto en este video.');
     }
     await t.query('update videos set producto_revision = $2, producto_revisado_en = $3, actualizado_en = now() where id = $1', [v.id, revision, ahora]);
-    if (igual) return { revision, creditosDevueltos: 0, gratisDevuelto: false };
+    if (igual) return { ...nada, archivoClave: null };
 
-    // Distinto: error de la IA. Se devuelve solo si todavía no lo había descargado.
+    // Distinto: error de la IA. Se devuelve solo si todavía no lo había descargado y no pasó el tope del mes.
     const usuaria = (await t.query('select * from usuarias where id = $1 for update', [usuariaId])).rows[0];
     let creditosDevueltos = 0;
     let gratisDevuelto = false;
+    let limiteAlcanzado = false;
     if (!v.descargado_en) {
-      creditosDevueltos = await devolverPorReferencia(t, usuariaId, v.id, { motivo: 'devolucion_producto_distinto' });
-      // El video gratis vuelve solo si es el de este mes (si no, sería un video gratis de más).
-      if (v.gratis && usuaria.video_gratis_usado && periodoDe(v.creado_en) === usuaria.periodo_creditos) {
-        await t.query('update usuarias set video_gratis_usado = false, actualizada_en = now() where id = $1', [usuariaId]);
-        gratisDevuelto = true;
+      const gratisDeEsteMes = v.gratis && usuaria.video_gratis_usado && periodoDe(v.creado_en) === usuaria.periodo_creditos;
+      const habiaQueDevolver = gratisDeEsteMes || v.creditos_cobrados > 0;
+      if (habiaQueDevolver && (await devolucionesDistintoDelMes(t, usuariaId, ahora)) >= MAX_DEVOLUCIONES_DISTINTO_MES) {
+        limiteAlcanzado = true;
+      } else {
+        creditosDevueltos = await devolverPorReferencia(t, usuariaId, v.id, { motivo: 'devolucion_producto_distinto' });
+        // El video gratis vuelve solo si es el de este mes (si no, sería un video gratis de más).
+        if (gratisDeEsteMes) {
+          await t.query('update usuarias set video_gratis_usado = false, actualizada_en = now() where id = $1', [usuariaId]);
+          gratisDevuelto = true;
+        }
+        if (creditosDevueltos) await t.query('update videos set creditos_cobrados = 0 where id = $1', [v.id]);
       }
-      if (creditosDevueltos) await t.query('update videos set creditos_cobrados = 0 where id = $1', [v.id]);
     }
-    await anotarHistorial(t, usuariaId, 'video_producto_distinto', { videoId: v.id, creditos: creditosDevueltos, gratis: gratisDevuelto });
-    return { revision, creditosDevueltos, gratisDevuelto };
+    await anotarHistorial(t, usuariaId, 'video_producto_distinto', { videoId: v.id, creditos: creditosDevueltos, gratis: gratisDevuelto, limiteAlcanzado });
+    return { revision, creditosDevueltos, gratisDevuelto, limiteAlcanzado, archivoClave: v.archivo_clave };
   });
+
+  const { archivoClave, ...respuesta } = resultado;
+  if (archivoClave && almacen?.lista()) {
+    try {
+      await almacen.borrar(archivoClave);
+      await db.query('update videos set archivo_clave = null, archivo_bytes = null where id = $1 and archivo_clave = $2', [videoId, archivoClave]);
+    } catch (err) {
+      // No se pudo borrar: queda en el almacén, pero ya no se entrega (abrirGuardado lo frena).
+      console.error(`[video] no se pudo borrar la copia de ${videoId}: ${err.codigo ?? err.name}`);
+    }
+  }
+  return respuesta;
+}
+
+/** Antes de mostrarlo (GET /ver): si dijo que se ve distinto, ya no se entrega. */
+export async function exigirVisible(db, { usuariaId, videoId }) {
+  const fila = (await db.query("select producto_revision from videos where id = $1 and usuaria_id = $2 and estado = 'listo'", [videoId, usuariaId])).rows[0];
+  if (!fila) throw noEncontrado('Ese video');
+  if (fila.producto_revision === 'distinto') throw productoDistinto();
 }
 
 /** Antes de entregar el archivo: el producto se ve igual (paso 3) y las dos casillas marcadas (paso 2). */
@@ -615,9 +674,7 @@ export async function exigirAntesDeDescargar(db, { usuariaId, videoId }) {
     await db.query("select producto_revision, etiquetas_aceptadas_en from videos where id = $1 and usuaria_id = $2 and estado = 'listo'", [videoId, usuariaId])
   ).rows[0];
   if (!fila) throw noEncontrado('Ese video');
-  if (fila.producto_revision === 'distinto') {
-    throw new ErrorApp(409, 'PRODUCTO_DISTINTO', 'Dijiste que el producto se ve distinto en este video, así que no se descarga. Puedes rehacerlo.');
-  }
+  if (fila.producto_revision === 'distinto') throw productoDistinto();
   if (fila.producto_revision !== 'igual') {
     throw new ErrorApp(409, 'FALTA_REVISAR_PRODUCTO', 'Antes de descargarlo, mira el video completo y dinos si el producto se ve igual que el real.');
   }

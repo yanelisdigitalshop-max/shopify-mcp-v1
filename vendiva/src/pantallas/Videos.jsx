@@ -223,7 +223,7 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
   const revisar = useAccion((igual) => acciones.revisarProducto(video.id, igual), {
     alExito: (r, igual) => {
       if (!igual) {
-        setDevolucion({ creditos: r.creditosDevueltos, gratis: r.gratisDevuelto });
+        setDevolucion({ creditos: r.creditosDevueltos, gratis: r.gratisDevuelto, limite: r.limiteAlcanzado });
         setEtiquetas(false);
       }
     },
@@ -274,7 +274,13 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
 
       {listo && (
         <div className="mt-3 space-y-3">
-          {!video.descargado && !guardado && !verSinDescargar ? (
+          {distinto ? (
+            // Paso 3: dijo que el producto se ve distinto. El video ya no se muestra (el servidor tampoco lo entrega).
+            <div className="flex aspect-[9/16] max-h-96 w-full flex-col items-center justify-center gap-2 rounded-2xl bg-stone-100 p-4 text-center">
+              <ImageOff className="h-8 w-8 text-stone-400" aria-hidden="true" />
+              <p className="text-base text-stone-700">Este video ya no se muestra porque el producto se ve distinto.</p>
+            </div>
+          ) : !video.descargado && !guardado && !verSinDescargar ? (
             // Sin descargar ni guardar: el video no se abre directo. Primero sale la advertencia.
             <button
               type="button"
@@ -334,7 +340,9 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
               </p>
               {devolucion && (
                 <p className="mt-1.5 text-base leading-snug text-stone-800">
-                  {devolucion.gratis
+                  {devolucion.limite
+                    ? REVISION_PRODUCTO.sinDevolucionLimite
+                    : devolucion.gratis
                     ? REVISION_PRODUCTO.devueltoGratis
                     : devolucion.creditos > 0
                       ? REVISION_PRODUCTO.devueltoCreditos(devolucion.creditos)

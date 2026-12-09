@@ -261,6 +261,9 @@ export function formatoNumero(n) {
 // Paso 3 del plan de TikTok: antes de las casillas, ella confirma que el producto se ve como el real.
 // Según las reglas de TikTok, la IA no puede cambiar el color, la forma, el tamaño ni la etiqueta del
 // producto (revisado el 9 dic 2026 con fuentes de terceros; confirmarlo en el Seller Center de TikTok).
+// Tope de devoluciones por "producto distinto" al mes (créditos de video o video gratis), para que no se abuse.
+export const MAX_DEVOLUCIONES_DISTINTO_MES = 2;
+
 export const REVISION_PRODUCTO = {
   pregunta: 'Mira el video completo. ¿El producto se ve igual que el real (color, forma, etiqueta, tamaño)?',
   si: 'Sí, se ve igual',
@@ -270,6 +273,7 @@ export const REVISION_PRODUCTO = {
   devueltoGratis: 'Te devolvimos tu video gratis del mes.',
   devueltoCreditos: (n) => `Te devolvimos ${n} ${n === 1 ? 'crédito' : 'créditos'} de video.`,
   sinDevolucion: 'Este video ya lo habías descargado, así que no hay devolución.',
+  sinDevolucionLimite: `Este mes ya te devolvimos ${MAX_DEVOLUCIONES_DISTINTO_MES} videos que salieron distintos. Por eso esta vez no hay devolución. El mes que viene vuelve a haber.`,
 };
 
 // Paso 2 del plan de TikTok: las dos casillas antes de la primera descarga de cada video de IA.

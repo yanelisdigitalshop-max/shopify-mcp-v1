@@ -22,7 +22,7 @@ after(async () => { await s.cerrar(); });
 beforeEach(() => {
   rw.llamadas.length = 0;
   Object.assign(rw.control, { lista: true, fallarFoto: null, fallarCrear: null, fallarCrearEn: null, fallarCrearDesde: null, archivo: null, resultado: 'listo', demoraMs: 0 });
-  Object.assign(al.control, { lista: true, fallarSubir: null });
+  Object.assign(al.control, { lista: true, fallarSubir: null, fallarBorrar: null });
 });
 
 async function conProducto({ plan = 'esencial' } = {}) {
@@ -234,4 +234,46 @@ test('después de 5 fallas al guardar, la app deja de esperar (y el video se sig
   assert.equal(v.guardado, false);
   assert.equal(v.guardando, false);
   assert.equal(await guardarVideos(contexto()), 0, 'no se insiste más');
+});
+
+// Paso 3 del plan de TikTok: si dijo que el producto se ve distinto, el video ya no se ve ni se
+// guarda, y la copia del almacén se borra.
+const verVideo = (c, id) => fetch(`${s.base}/api/videos/${id}/ver`, { headers: { cookie: c.cookie }, redirect: 'manual' });
+
+test('producto distinto: /ver ya no lo entrega y se borra la copia guardada', async () => {
+  const { c, productoId, id } = await videoListo();
+  await guardarVideos(contexto());
+  const clave = (await fila(id)).archivo_clave;
+  assert.ok(clave && al.archivos.has(clave), 'estaba guardado');
+  assert.equal((await c.post(`/api/videos/${id}/revision`, { igual: false })).estado, 200);
+  assert.equal(al.archivos.has(clave), false, 'se borró del almacén');
+  assert.equal((await fila(id)).archivo_clave, null);
+  assert.equal((await estado(c)).videos[productoId].corto[0].guardado, false);
+  const ver = await verVideo(c, id);
+  assert.equal(ver.status, 409);
+  assert.equal((await ver.json()).error.codigo, 'PRODUCTO_DISTINTO');
+  // Tampoco se vuelve a guardar.
+  assert.equal(await guardarVideos(contexto()), 0);
+  assert.equal((await fila(id)).archivo_clave, null);
+});
+
+test('producto distinto: si el almacén no deja borrar, la respuesta igual se guarda y el video no se entrega', async () => {
+  const { c, id } = await videoListo();
+  await guardarVideos(contexto());
+  const clave = (await fila(id)).archivo_clave;
+  al.control.fallarBorrar = new Error('almacén caído');
+  const r = await c.post(`/api/videos/${id}/revision`, { igual: false });
+  assert.equal(r.estado, 200, JSON.stringify(r.json));
+  assert.equal(r.json.creditosDevueltos, 20);
+  assert.ok(al.archivos.has(clave), 'la copia quedó en el almacén...');
+  assert.equal((await verVideo(c, id)).status, 409, '...pero no se entrega');
+  assert.equal((await fetch(`${s.base}/api/videos/${id}/descargar`, { headers: { cookie: c.cookie } })).status, 409);
+});
+
+test('producto distinto sin almacén conectado: se guarda la respuesta sin fallar y no se ve', async () => {
+  const { c, id } = await videoListo();
+  al.control.lista = false;
+  const r = await c.post(`/api/videos/${id}/revision`, { igual: false });
+  assert.equal(r.estado, 200, JSON.stringify(r.json));
+  assert.equal((await verVideo(c, id)).status, 409);
 });

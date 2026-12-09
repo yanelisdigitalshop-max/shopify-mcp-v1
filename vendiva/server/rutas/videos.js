@@ -6,7 +6,9 @@
 //                                       producto se ve igual (si no, 409 FALTA_REVISAR_PRODUCTO o
 //                                       PRODUCTO_DISTINTO) y marcó las dos casillas (409 FALTA_ETIQUETA_IA)
 //   POST /api/videos/:id/revision     { igual: true|false } ¿el producto se ve igual que el real? Con
-//                                       false se devuelve lo que pagó (una vez por video)
+//                                       false se devuelve lo que pagó (una vez por video, hasta
+//                                       MAX_DEVOLUCIONES_DISTINTO_MES al mes) y el video ya no se ve
+//                                       (GET /ver responde 409 PRODUCTO_DISTINTO)
 //   POST /api/videos/:id/etiquetas-ia { ia: true, comercial: true } las dos casillas, una vez por video
 //   POST /api/videos/:id/voz-real     el audio que ella grabó (cuerpo binario, tipo audio/*). Gratis.
 //   POST /api/videos/:id/voz-ia       { costoAceptado } voz de IA de ElevenLabs (2 créditos de texto)
@@ -29,6 +31,7 @@ import {
   crearVideo,
   enlaceVideo,
   exigirAntesDeDescargar,
+  exigirVisible,
   marcarDescargado,
   revisarProducto,
 } from '../servicios/videos.js';
@@ -127,6 +130,8 @@ export function rutasVideos({ db, reloj, ia, runway, voz, almacen }) {
   r.get('/videos/:id/ver', exigirSesion, async (req, res) => {
     const id = esquemaUuid.safeParse(req.params.id);
     if (!id.success) throw noEncontrado('Ese video');
+    // Paso 3: si dijo que el producto se ve distinto, ya no se muestra (409 PRODUCTO_DISTINTO).
+    await exigirVisible(db, { usuariaId: req.usuariaId, videoId: id.data });
     // 1. Guardado en el almacén propio: se sirve desde ahí (por partes, para poder adelantar).
     const rango = /^bytes=\d*-\d*$/.test(req.get('range') ?? '') ? req.get('range') : null;
     const guardado = await abrirGuardado({ db, almacen, usuariaId: req.usuariaId, videoId: id.data, rango });
@@ -151,7 +156,7 @@ export function rutasVideos({ db, reloj, ia, runway, voz, almacen }) {
   r.post('/videos/:id/revision', exigirSesion, async (req, res) => {
     const videoId = idDeVideo(req);
     const { igual } = validar(esquemaRevision, req.body);
-    const resultado = await revisarProducto(db, { usuariaId: req.usuariaId, videoId, igual, ahora: reloj() });
+    const resultado = await revisarProducto(db, { usuariaId: req.usuariaId, videoId, igual, ahora: reloj(), almacen });
     res.json({ ...resultado, estado: await construirEstado(db, req.usuariaId, reloj(), { almacen }) });
   });
 
