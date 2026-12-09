@@ -4,8 +4,9 @@
 // en cuanto termina: el video NO se guarda en el servidor.
 // - La imagen no se vuelve a procesar (-c:v copy): es rápido y no pierde calidad.
 // - La voz se pasa a AAC. Si dura menos que el video, el final queda en silencio;
-//   si dura más, el video se alarga con su última imagen (hasta 10 s) para que la voz
-//   termine completa (en ese caso la imagen sí se vuelve a procesar).
+//   si dura más, se habla un poco más rápido (hasta 1,2 veces) para que termine junto con
+//   el video, y si aun así no cabe, se apaga suave al final. El video NUNCA se alarga con
+//   la imagen congelada (prueba real del 9 dic 2026: el video "terminaba" y la voz seguía).
 
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -19,12 +20,14 @@ import { ErrorApp } from '../errores.js';
 const BINARIO = process.env.VENDIVA_FFMPEG || 'ffmpeg';
 const ESPERA_MS = 60000;
 const SONDA = process.env.VENDIVA_FFPROBE || 'ffprobe';
-// Si la voz dura más que el video, el video se alarga con su última imagen hasta que la voz
-// termine (como mucho estos segundos), para que la voz no quede cortada.
-const ALARGAR_MAXIMO_S = 10;
+// Si la voz dura más que el video, se acelera hasta este tope (más rápido ya no suena natural).
+export const VELOCIDAD_MAXIMA_VOZ = 1.2;
+// La voz termina un poco antes que la imagen, para que no se corte en la última palabra.
+const MARGEN_FINAL_S = 0.3;
+const APAGADO_S = 0.6;
 
 /** Cuánto dura un archivo de audio o video, en segundos (null si no se puede saber). */
-function duracionDe(ruta) {
+export function duracionDe(ruta) {
   return new Promise((ok) => {
     execFile(SONDA, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', ruta], { timeout: 20000 }, (err, salida) => {
       const n = Number(String(salida ?? '').trim());
@@ -71,6 +74,80 @@ function correr(args) {
   });
 }
 
+/**
+ * El filtro de audio para que una voz de `segVoz` segundos quepa en un video de `segVideo`:
+ * un poco más rápida (sin cambiar el tono) y, si aun así sobra, se apaga suave al final.
+ * null si ya cabe.
+ */
+export function filtroParaCaber(segVoz, segVideo) {
+  const cabe = Math.max(segVideo - MARGEN_FINAL_S, 1);
+  if (segVoz <= cabe) return null;
+  const velocidad = Math.min(segVoz / cabe, VELOCIDAD_MAXIMA_VOZ);
+  const partes = [`atempo=${velocidad.toFixed(3)}`];
+  if (segVoz / velocidad > cabe + 0.05) {
+    partes.push(`afade=t=out:st=${Math.max(cabe - APAGADO_S, 0).toFixed(2)}:d=${APAGADO_S}`, `atrim=end=${cabe.toFixed(2)}`);
+  }
+  return partes.join(',');
+}
+
+/**
+ * Ajusta una voz (bytes) para que quepa en un video de `segundos`. Devuelve { audio, mime }:
+ * la misma voz si ya cabe o si no se pudo ajustar (nunca falla por esto).
+ */
+export async function ajustarVozAlVideo({ audio, mime, segundos }) {
+  if (!segundos) return { audio, mime };
+  const carpeta = await fs.mkdtemp(path.join(os.tmpdir(), 'vendiva-ajuste-'));
+  try {
+    const entrada = path.join(carpeta, `voz.${EXTENSIONES[mime] ?? 'bin'}`);
+    await fs.writeFile(entrada, audio);
+    const seg = await duracionDe(entrada);
+    const filtro = seg ? filtroParaCaber(seg, segundos) : null;
+    if (!filtro) return { audio, mime };
+    const salida = path.join(carpeta, 'ajustada.mp3');
+    await correr(['-v', 'error', '-y', '-i', entrada, '-af', filtro, '-c:a', 'libmp3lame', '-b:a', '128k', salida]);
+    return { audio: await fs.readFile(salida), mime: 'audio/mpeg' };
+  } catch (err) {
+    console.error(`[voz] no se pudo ajustar la voz al video: ${err.code === 'ENOENT' ? 'ffmpeg no está instalado' : err.message.slice(0, 200)}`);
+    return { audio, mime };
+  } finally {
+    await fs.rm(carpeta, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+// ── La foto del producto, en vertical ─────────────────────────────────────────
+// Las fotos de los productos suelen ser cuadradas (800x800). Runway hace el video vertical
+// (720x1280) LLENANDO el cuadro: recortaba los lados y el producto salía demasiado cerca y
+// cortado (prueba real del 9 dic 2026). Por eso la foto se pone entera en el centro de un
+// cuadro vertical, con espacio alrededor, sobre un fondo hecho con la misma foto difuminada.
+export const FOTO_VERTICAL = { ancho: 720, alto: 1280, productoAncho: 560, productoAlto: 720 };
+
+/** Devuelve la foto encuadrada en vertical (JPG), o null si no se pudo (se usa la original). */
+export async function fotoVertical(bytes) {
+  const { ancho, alto, productoAncho, productoAlto } = FOTO_VERTICAL;
+  const carpeta = await fs.mkdtemp(path.join(os.tmpdir(), 'vendiva-foto-'));
+  try {
+    const entrada = path.join(carpeta, 'foto');
+    const salida = path.join(carpeta, 'vertical.jpg');
+    await fs.writeFile(entrada, bytes);
+    await correr([
+      '-v', 'error', '-y',
+      '-i', entrada,
+      '-filter_complex',
+      `[0:v]scale=${ancho}:${alto}:force_original_aspect_ratio=increase,crop=${ancho}:${alto},gblur=sigma=40[fondo];` +
+        `[0:v]scale=${productoAncho}:${productoAlto}:force_original_aspect_ratio=decrease[producto];` +
+        '[fondo][producto]overlay=(W-w)/2:(H-h)/2,format=yuvj420p',
+      '-frames:v', '1', '-q:v', '3',
+      salida,
+    ]);
+    return await fs.readFile(salida);
+  } catch (err) {
+    console.error(`[video] no se pudo encuadrar la foto en vertical: ${err.code === 'ENOENT' ? 'ffmpeg no está instalado' : err.message.slice(0, 200)}`);
+    return null;
+  } finally {
+    await fs.rm(carpeta, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 const noSePudo = () =>
   new ErrorApp(503, 'MEZCLA_FALLO', 'No pudimos poner la voz en el video. Intenta de nuevo en un momento; tu video y tu voz siguen guardados.', {
     datos: { reintentable: true },
@@ -91,33 +168,16 @@ export async function mezclarVozConVideo({ video, rutaVideo = null, audio, mime 
     if (!rutaVideo) await pipeline(Readable.fromWeb(video), createWriteStream(entradaVideo));
     await fs.writeFile(entradaVoz, audio);
     const [segVideo, segVoz] = await Promise.all([duracionDe(entradaVideo), duracionDe(entradaVoz)]);
-    const extra = segVideo && segVoz && segVoz > segVideo + 0.05 ? Math.min(segVoz - segVideo + 0.3, ALARGAR_MAXIMO_S) : 0;
-    if (extra > 0) {
-      // La voz es más larga: la última imagen se queda quieta hasta que termine de hablar.
-      await correr([
-        '-v', 'error', '-y',
-        '-i', entradaVideo,
-        '-i', entradaVoz,
-        '-filter_complex', `[0:v]tpad=stop_mode=clone:stop_duration=${extra.toFixed(2)}[v]`,
-        '-map', '[v]', '-map', '1:a:0',
-        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
-        '-c:a', 'aac', '-b:a', '128k',
-        '-shortest', // tope: si la voz pasa de los 10 s extra, se corta ahí
-        '-movflags', '+faststart',
-        salida,
-      ]);
-      const { size } = await fs.stat(salida);
-      return { ruta: salida, tamano: size, limpiar };
-    }
+    const filtro = segVideo && segVoz ? filtroParaCaber(segVoz, segVideo) : null;
     await correr([
       '-v', 'error', '-y',
       '-i', entradaVideo,
       '-i', entradaVoz,
       '-map', '0:v:0', '-map', '1:a:0',
       '-c:v', 'copy',
-      '-af', 'apad',
+      '-af', filtro ? `${filtro},apad` : 'apad',
       '-c:a', 'aac', '-b:a', '128k',
-      '-shortest',
+      '-shortest', // el archivo dura lo que dura el video, nunca más
       '-movflags', '+faststart',
       salida,
     ]);

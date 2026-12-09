@@ -81,7 +81,7 @@ test('Gratis: el video gratis es de 20 s (2 clips de 10 s), con aviso confirmado
   for (const l of crearLl) {
     assert.equal(l.segundos, 10);
     assert.equal(l.imagen, `data:image/jpeg;base64,${Buffer.from('foto de https://s.500fd.com/tt_product/foto0.jpeg').toString('base64')}`);
-    assert.match(l.prompt, /The product stands alone and perfectly still/, 'cada clip lleva el cierre fijo');
+    assert.match(l.prompt, /the whole product stands alone and perfectly still/, 'cada clip lleva el cierre fijo');
     assert.ok(l.prompt.length <= 1000);
   }
 

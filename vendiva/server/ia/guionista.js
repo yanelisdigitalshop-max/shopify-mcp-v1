@@ -316,12 +316,12 @@ export const IDEAS_VIDEO = {
   // Solo el producto, quieto, y un movimiento de cámara simple (prueba real del 9 dic 2026:
   // con manos aplicando el producto, Runway deformaba las manos, la etiqueta y el frasco).
   corto: [
-    'Presentación: el producto quieto sobre una superficie limpia, con la etiqueta de frente, y la cámara se acerca despacio.',
+    'Presentación: el producto entero y quieto sobre una superficie limpia, con la etiqueta de frente y espacio alrededor; la cámara pasa despacio de un lado al otro, sin acercarse.',
     'Giro suave: la cámara gira despacio alrededor del producto, que no se mueve, y termina con la etiqueta de frente.',
     'Paneo con luz: la cámara pasa despacio de un lado al otro frente al producto mientras una luz suave lo recorre.',
   ],
   desde_foto: [
-    'Acercamiento lento a la foto del producto, como presentándolo.',
+    'Presentación: el producto entero, con espacio alrededor, y la cámara pasa despacio frente a él, sin acercarse.',
     'Giro suave de cámara alrededor del producto, para verlo por todos lados.',
     'Revelado con luz: la luz recorre el producto y lo hace brillar.',
   ],
@@ -340,7 +340,7 @@ const esquemaVideo = z.object({
 // Videos de 20 s (plan Gratis): cada clip de 10 s tiene su papel en el video.
 const PAPEL_DEL_CLIP = {
   1: 'Es el CLIP 1 de 2 (segundos 0 a 10 del video): abre con un gancho fuerte en los primeros 3 segundos y presenta el producto.',
-  2: 'Es el CLIP 2 de 2 (segundos 10 a 20 del video): sigue donde terminó el clip 1, con otro gancho que retome la atención y cierra invitando a ver el producto. El beneficio lo cuenta su voz en el guion, no la imagen: en la imagen sigue solo el producto, quieto, con OTRO movimiento de cámara simple (si el clip 1 se acerca, este gira despacio o hace un paneo lento), en la misma escena y con la misma luz.',
+  2: 'Es el CLIP 2 de 2 (segundos 10 a 20 del video): sigue donde terminó el clip 1, con otro gancho que retome la atención y cierra invitando a ver el producto. El beneficio lo cuenta su voz en el guion, no la imagen: en la imagen sigue solo el producto, quieto, con OTRO movimiento de cámara simple (si el clip 1 hace un paneo, este gira despacio alrededor del producto), en la misma escena y con la misma luz.',
 };
 
 /**
@@ -355,7 +355,17 @@ export const LARGO_PROMPT_RUNWAY = 1000;
  * sirve que le digan "no" y puede dibujar justo lo que se niega).
  */
 export const CIERRE_PROMPT_VIDEO =
-  'The product stands alone and perfectly still in the center of the frame, exactly as in the photo, sealed and closed as sold. Its front label faces the camera and stays fully visible and sharp, never in extreme close-up. Only the camera moves, slowly and smoothly, in one simple motion.';
+  'Medium shot: the whole product stands alone and perfectly still in the center of the frame, exactly as in the photo, sealed and closed as sold, filling about half of the frame height with clean space all around it. Its front label faces the camera and stays fully visible and sharp. The camera keeps the same distance the whole time and moves slowly and smoothly in one simple motion.';
+
+// Frases de acercamiento que Claude puede escribir aunque se le pida que no (el producto salía
+// demasiado cerca): se quitan del prompt antes de mandarlo a Runway.
+const ACERCAMIENTO = /\b(push(es|ing)?[- ]in|zoom(s|ing|ed)?\b|close[- ]?ups?\b|macro\b|dolly(ing)?[- ]in|(moves?|moving|drifts?|glides?|creeps?) (slowly |gently )*(in|closer|toward|towards)\b)/i;
+
+/** Quita del prompt las frases que acercan la cámara al producto. */
+export function sinAcercamientos(prompt) {
+  const frases = String(prompt).match(/[^.!?]+[.!?]*\s*/g) ?? [];
+  return frases.filter((f) => !ACERCAMIENTO.test(f)).join('').trim();
+}
 
 export async function generarPlanVideo(ia, { perfil, producto, tipo, indice, segundos, ahora, parte = null }) {
   const idea = IDEAS_VIDEO[tipo][indice - 1];
@@ -374,8 +384,8 @@ Idea de este video: ${idea}${enPartes}
    - SOLO EL PRODUCTO en pantalla: sin manos, sin personas, sin caras, sin avatar. Nadie lo toca, lo sostiene ni lo aplica en la piel.
    - El producto queda QUIETO e igual que en la foto: misma forma, colores, empaque y tapa. No inventes partes, logos ni letras.
    - NADA de abrir el frasco: la tapa puesta, la bomba o el gotero sin tocar, nada se derrama ni sale del envase.
-   - UN SOLO movimiento de cámara, simple y lento: acercamiento lento (slow push-in), giro suave alrededor del producto (slow orbit) o paneo despacio (slow pan). Sin cortes ni movimientos rápidos.
-   - La etiqueta DE FRENTE a la cámara y entera en el cuadro. Sin primer plano extremo sobre las letras.
+   - UN SOLO movimiento de cámara, simple y lento: giro suave alrededor del producto (slow orbit) o paneo despacio (slow pan). La cámara NO se acerca ni hace zoom: se queda a la misma distancia todo el video.
+   - Plano medio: el producto ENTERO en el cuadro, de arriba abajo, ocupando más o menos la mitad del alto, con espacio alrededor. La etiqueta DE FRENTE a la cámara. Nada de primeros planos.
    - Formato vertical, ${segundos} segundos, buena luz suave, fondo limpio de casa.
    - Sin texto agregado en la imagen, sin subtítulos, sin marcas de agua.
    - Describe SOLO lo que se ve (el producto quieto y cómo se mueve la cámara), en presente. No escribas palabras como hands, fingers, person, skin, face, open, pump o cap, ni siquiera para negarlas: la IA de video puede dibujarlas igual.
@@ -397,7 +407,7 @@ Devuelve este JSON:
 
   const r = await pedirJson(ia, { instrucciones, esquema: esquemaVideo, maxTokens: 4000, esfuerzo: 'low' });
   // Cierre fijo en todos los prompts: repite las reglas en positivo, aunque Claude se desvíe.
-  const propio = r.contenido.prompt.slice(0, LARGO_PROMPT_RUNWAY - CIERRE_PROMPT_VIDEO.length - 1).trim();
+  const propio = sinAcercamientos(r.contenido.prompt).slice(0, LARGO_PROMPT_RUNWAY - CIERRE_PROMPT_VIDEO.length - 1).trim();
   return { ...r, contenido: { ...r.contenido, prompt: `${propio} ${CIERRE_PROMPT_VIDEO}` } };
 }
 

@@ -82,9 +82,10 @@ export const DURACION_VIDEO_GRATIS_SEGUNDOS = DURACION_VIDEO_SEGUNDOS * 2;
 // Voz de los videos (Parte 4). Voz real: ella graba su voz en la app, gratis y sin límite.
 // Voz de IA: ElevenLabs narra el guion con una voz femenina en español (2 créditos de texto).
 export const MOTOR_VOZ = { id: 'elevenlabs', nombre: 'ElevenLabs' };
-// Hablando con calma caben unas 22 palabras en 10 segundos: el guion que se dice no pasa de ahí,
-// para que la voz termine junto con el video (prueba real del 9 dic 2026: la voz quedaba cortada).
-export const PALABRAS_VOZ_POR_10_S = 22;
+// Hablando con calma caben unas 18 palabras en 10 segundos: el guion que se dice no pasa de ahí,
+// para que la voz termine junto con el video (pruebas reales del 9 dic 2026: con 22 palabras la
+// voz de IA duraba casi 4 s más que el video de 20 s).
+export const PALABRAS_VOZ_POR_10_S = 18;
 export const VOZ_REAL_MAX_SEGUNDOS = DURACION_VIDEO_SEGUNDOS; // lo que dura un video de 1 clip (con 2 clips, lo que dure el video)
 
 /** Esencial, Crecimiento y Pro. Tendencias, buscador sin límite y productos sin tope son solo de pago. */

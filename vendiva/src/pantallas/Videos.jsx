@@ -258,8 +258,9 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
                   a.currentTime = e.currentTarget.currentTime;
                   a.play().catch(() => {});
                 })}
-                // Al terminar la imagen, la voz sigue hasta el final (el video queda en la última imagen).
-                onPause={(e) => !e.currentTarget.ended && conVoz((a) => a.pause())}
+                // La voz termina junto con la imagen: nunca sigue hablando con el video ya terminado.
+                onPause={() => conVoz((a) => a.pause())}
+                onEnded={() => conVoz((a) => a.pause())}
                 onSeeked={(e) => conVoz((a) => {
                   a.currentTime = e.currentTarget.currentTime;
                 })}

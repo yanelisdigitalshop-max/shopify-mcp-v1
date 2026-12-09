@@ -24,7 +24,7 @@ function fechaCorta(iso) {
   return new Intl.DateTimeFormat('es', { day: 'numeric', month: 'long' }).format(new Date(a, m - 1, d));
 }
 import { anotarHistorial } from './estado.js';
-import { TIPOS_AUDIO } from './mezcla.js';
+import { TIPOS_AUDIO, ajustarVozAlVideo } from './mezcla.js';
 
 export const AUDIO_MAXIMO_BYTES = 3 * 1024 * 1024;
 const AUDIO_MINIMO_BYTES = 1000;
@@ -126,7 +126,7 @@ export async function crearVozIA({ db, voz, reloj, usuariaId, videoId, costoAcep
       }
       const cobro = await cobrar(t, usuaria, { costo: pago.costo, motivo: 'voz_ia', referencia: id, tipo: pago.bolsa });
       await t.query('update usuarias set voces_ia_mes = voces_ia_mes + 1 where id = $1', [usuariaId]);
-      return { texto, cobrado: cobro.total };
+      return { texto, cobrado: cobro.total, segundos: video.duracion };
     });
 
     // 2. ElevenLabs narra el guion (una vez).
@@ -145,15 +145,18 @@ export async function crearVozIA({ db, voz, reloj, usuariaId, videoId, costoAcep
       throw new ErrorApp(503, 'VOZ_FALLO', `El servicio de voz tuvo un problema. ${sinCargo}`);
     }
 
-    // 3. Guardar la voz en el video.
+    // 3. Que la voz termine junto con el video (un poco más rápida si hace falta), también en la app.
+    const ajustada = await ajustarVozAlVideo({ audio: resultado.audio, mime: resultado.mime, segundos: pedido.segundos });
+
+    // 4. Guardar la voz en el video.
     await db.tx(async (t) => {
       await guardarVoz(t, {
         id,
         usuariaId,
         videoId,
         tipo: 'ia',
-        audio: resultado.audio,
-        mime: resultado.mime,
+        audio: ajustada.audio,
+        mime: ajustada.mime,
         texto: pedido.texto,
         proveedor: MOTOR_VOZ.id,
         modelo: resultado.modelo,

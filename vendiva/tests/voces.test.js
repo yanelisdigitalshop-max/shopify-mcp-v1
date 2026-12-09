@@ -10,6 +10,7 @@ import { crearVozFalsa, errorVozOcupada } from './voz-falsa.js';
 import { audio, revisarMp4, videoSinSonido } from './medios.js';
 import { revisarVideos } from '../server/servicios/videos.js';
 import { narracionDe } from '../server/servicios/voces.js';
+import { ajustarVozAlVideo, filtroParaCaber } from '../server/servicios/mezcla.js';
 import { PLAN_VIDEO } from './ia-falsa.js';
 
 let s;
@@ -292,32 +293,50 @@ test('narración de la voz de IA: no pasa de lo que cabe en el video y corta en 
   const frase = (n) => `${Array.from({ length: 9 }, (_, i) => `palabra${n}${i}`).join(' ')}.`; // 9 palabras
   const larga = { sinCamara: Array.from({ length: 8 }, (_, i) => ({ seEscucha: frase(i) })) }; // 72 palabras
   const en20 = narracionDe(larga, { segundos: 20 });
-  assert.equal(en20.split(/\s+/).length, 36, '20 s caben 44 palabras: 4 frases completas de 9');
+  assert.equal(en20.split(/\s+/).length, 36, '20 s caben 36 palabras: 4 frases completas de 9');
   assert.ok(en20.endsWith('.'));
-  assert.equal(narracionDe(larga, { segundos: 10 }).split(/\s+/).length, 18, '10 s caben 22 palabras: 2 frases completas');
+  assert.equal(narracionDe(larga, { segundos: 10 }).split(/\s+/).length, 18, '10 s caben 18 palabras: 2 frases completas');
 
   const unaSola = { sinCamara: [{ seEscucha: `${Array.from({ length: 60 }, (_, i) => `p${i}`).join(' ')}.` }] };
   const cortada = narracionDe(unaSola, { segundos: 10 });
-  assert.equal(cortada.split(/\s+/).length, 22, 'si ni una frase cabe, se cortan las palabras de más');
+  assert.equal(cortada.split(/\s+/).length, 18, 'si ni una frase cabe, se cortan las palabras de más');
   assert.ok(cortada.endsWith('.'));
 });
 
-test('al descargar con una voz más larga que el video, la última imagen se queda hasta que la voz termina', async () => {
+test('al descargar con una voz más larga que el video, el video NO se alarga: la voz va un poco más rápida y termina con él', async () => {
   const { c, videoId } = await videoListo();
   rw.control.archivo = videoSinSonido(2); // 2 clips de 2 s = video de 4 s
   try {
-    await subirGrabacion(c, videoId, audio(7, 'm4a'), 'audio/mp4'); // voz de 7 s
-    let final = revisarMp4(Buffer.from(await (await bajar(c, videoId)).arrayBuffer()));
-    assert.deepEqual(final.tiposDeStream.sort(), ['audio', 'video']);
-    assert.ok(final.duracion > 6.9 && final.duracion < 7.6, `la voz de 7 s queda completa: ${final.duracion} s`);
-
-    // Con tope: nunca más de 10 s extra.
-    await subirGrabacion(c, videoId, audio(20, 'm4a'), 'audio/mp4');
-    final = revisarMp4(Buffer.from(await (await bajar(c, videoId)).arrayBuffer()));
-    assert.ok(final.duracion > 13.5 && final.duracion < 14.6, `como mucho 10 s más que el video: ${final.duracion} s`);
+    for (const segundos of [4.5, 7, 20]) {
+      await subirGrabacion(c, videoId, audio(segundos, 'm4a'), 'audio/mp4');
+      const final = revisarMp4(Buffer.from(await (await bajar(c, videoId)).arrayBuffer()));
+      assert.deepEqual(final.tiposDeStream.sort(), ['audio', 'video']);
+      assert.ok(final.duracion > 3.8 && final.duracion < 4.3, `voz de ${segundos} s: el archivo dura lo que el video (${final.duracion} s)`);
+    }
   } finally {
     rw.control.archivo = null;
   }
+});
+
+test('el filtro para que la voz quepa: más rápida hasta 1,2 veces y, si no alcanza, se apaga suave al final', () => {
+  assert.equal(filtroParaCaber(9, 20), null, 'si cabe, no se toca');
+  assert.equal(filtroParaCaber(19.7, 20), null, 'justo cabe con el margen final');
+  assert.equal(filtroParaCaber(22, 20), 'atempo=1.117', 'un poco larga: solo más rápida');
+  assert.equal(filtroParaCaber(23.78, 20), 'atempo=1.200,afade=t=out:st=19.10:d=0.6,atrim=end=19.70', 'la del video real: rápida y se apaga al final');
+});
+
+test('ajustar la voz de IA al video: queda dentro del video y la que ya cabe no se toca', async () => {
+  const larga = audio(12, 'mp3');
+  const ajustada = await ajustarVozAlVideo({ audio: larga, mime: 'audio/mpeg', segundos: 10 });
+  assert.equal(ajustada.mime, 'audio/mpeg');
+  const durar = (bytes) => revisarMp4(bytes).duracion;
+  assert.ok(durar(ajustada.audio) <= 9.8, `la voz de 12 s queda en ${durar(ajustada.audio)} s`);
+  assert.ok(durar(ajustada.audio) >= 9.5, 'aprovecha casi todo el video');
+
+  const corta = audio(5, 'mp3');
+  assert.equal((await ajustarVozAlVideo({ audio: corta, mime: 'audio/mpeg', segundos: 10 })).audio, corta);
+  const rara = Buffer.from('no es audio');
+  assert.equal((await ajustarVozAlVideo({ audio: rara, mime: 'audio/mpeg', segundos: 10 })).audio, rara, 'si no se puede leer, queda igual');
 });
 
 test('la voz se puede pedir por partes (para que al adelantar el video la voz siga alineada)', async () => {

@@ -156,3 +156,29 @@ test('si Runway rechaza la foto, el registro del servidor dice qué campo rechaz
     return true;
   });
 });
+
+test('foto: una foto cuadrada se pone ENTERA en un cuadro vertical, para que el producto no salga recortado ni demasiado cerca', async () => {
+  const { fotoVertical, FOTO_VERTICAL } = await import('../server/servicios/mezcla.js');
+  const fs = await import('node:fs');
+  const carpeta = execFileSync('mktemp', ['-d']).toString().trim();
+  const medidas = (b) => {
+    fs.writeFileSync(`${carpeta}/revisar.jpg`, b);
+    return execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', `${carpeta}/revisar.jpg`]).toString().trim();
+  };
+  for (const [tam, formato] of [['800x800', 'jpg'], ['1200x600', 'png'], ['600x900', 'webp']]) {
+    const archivo = `${carpeta}/foto.${formato}`;
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `testsrc=size=${tam}`, '-frames:v', '1', archivo]);
+    const vertical = await fotoVertical(fs.readFileSync(archivo));
+    assert.equal(tipoDeFoto(vertical), 'image/jpeg', tam);
+    assert.equal(medidas(vertical), `${FOTO_VERTICAL.ancho},${FOTO_VERTICAL.alto}`, `${tam} queda en 720 x 1280`);
+  }
+  assert.ok(FOTO_VERTICAL.productoAncho < FOTO_VERTICAL.ancho && FOTO_VERTICAL.productoAlto < FOTO_VERTICAL.alto * 0.6, 'con espacio alrededor');
+  assert.equal(await fotoVertical(Buffer.from('no es una foto')), null, 'si no se puede, null (se usa la original)');
+
+  // fotoComoDataUri usa la foto encuadrada; si el encuadre falla, la original.
+  const bytes = fs.readFileSync(`${carpeta}/foto.jpg`);
+  const pedir = async () => new Response(bytes, { status: 200 });
+  const uri = await fotoComoDataUri('https://s.500fd.com/x.jpeg', { pedir, encuadrar: fotoVertical });
+  assert.equal(medidas(Buffer.from(uri.split(',')[1], 'base64')), '720,1280');
+  assert.equal(await fotoComoDataUri('https://a.b/f.jpg', { pedir, encuadrar: async () => { throw new Error('x'); } }), `data:image/jpeg;base64,${bytes.toString('base64')}`);
+});

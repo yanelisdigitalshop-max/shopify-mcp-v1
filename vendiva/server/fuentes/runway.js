@@ -17,6 +17,8 @@
 // La llave es de la dueña y vive SOLO en la variable de entorno VENDIVA_RUNWAY_API_KEY.
 // Nunca se reintenta solo: cada video cuesta dinero real.
 
+import { fotoVertical } from '../servicios/mezcla.js';
+
 const BASE = 'https://api.dev.runwayml.com';
 const VERSION = '2024-11-06';
 const ESPERA_MS = 30000;
@@ -159,8 +161,11 @@ export function tipoDeFoto(b) {
 
 const fotoNoSirve = (mensaje, detalle, reintentable = false) => new ErrorRunway('RUNWAY_FOTO', mensaje, { reintentable, detalle });
 
-/** Baja la foto del producto y la devuelve como data URI para Runway. */
-export async function fotoComoDataUri(url, { pedir = fetch } = {}) {
+/**
+ * Baja la foto del producto y la devuelve como data URI para Runway.
+ * `encuadrar(bytes)` puede devolver otra foto (JPG) ya encuadrada en vertical, o null para usar la original.
+ */
+export async function fotoComoDataUri(url, { pedir = fetch, encuadrar = null } = {}) {
   if (typeof url !== 'string' || !/^https:\/\//.test(url)) {
     throw fotoNoSirve('Este producto no tiene una foto que se pueda usar para el video.', 'la foto no es https');
   }
@@ -181,6 +186,10 @@ export async function fotoComoDataUri(url, { pedir = fetch } = {}) {
   if (!tipo) {
     throw fotoNoSirve('La foto del producto no está en un formato que acepte el servicio de video (JPG, PNG o WebP).', `foto de tipo ${r.headers.get('content-type') ?? 'desconocido'}`);
   }
+  const vertical = encuadrar ? await encuadrar(bytes).catch(() => null) : null;
+  if (vertical && vertical.length > 0 && vertical.length <= FOTO_MAXIMO_BYTES && tipoDeFoto(vertical) === 'image/jpeg') {
+    return `data:image/jpeg;base64,${vertical.toString('base64')}`;
+  }
   return `data:${tipo};base64,${bytes.toString('base64')}`;
 }
 
@@ -191,5 +200,6 @@ export const runwayReal = {
   consultarVideo: (id) => consultarVideo(id),
   cancelarVideo: (id) => cancelarVideo(id),
   bajarArchivo: (url) => bajarArchivo(url),
-  fotoParaVideo: (url) => fotoComoDataUri(url),
+  // La foto va entera y en vertical, para que el producto no salga recortado ni demasiado cerca.
+  fotoParaVideo: (url) => fotoComoDataUri(url, { encuadrar: fotoVertical }),
 };
