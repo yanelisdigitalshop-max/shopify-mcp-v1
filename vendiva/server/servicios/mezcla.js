@@ -7,6 +7,16 @@
 //   si dura más, se habla un poco más rápido (hasta 1,2 veces) para que termine junto con
 //   el video, y si aun así no cabe, se apaga suave al final. El video NUNCA se alarga con
 //   la imagen congelada (prueba real del 9 dic 2026: el video "terminaba" y la voz seguía).
+//
+// La "marca de IA" (paso 4 del plan de TikTok, revisado el 9 dic 2026 con 8 clips reales):
+// - Cada clip de Runway trae Content Credentials (C2PA): una caja 'uuid' firmada por Runway que dice
+//   "trainedAlgorithmicMedia" (hecho con IA). Según las reglas de TikTok, TikTok la lee para poner la
+//   etiqueta de IA sola (confirmarlo en el Seller Center de TikTok).
+// - La firma va atada a los bytes del archivo (c2pa.hash.bmff): al unir clips o ponerle la voz con ffmpeg
+//   la caja se pierde, y copiarla al archivo nuevo la dejaría inválida (solo Runway puede firmarla).
+// - Por eso: un video de 1 clip y sin voz se entrega tal cual llega de Runway (con su C2PA). Cuando ffmpeg
+//   hace un archivo nuevo, se le pone una nota normal de metadatos (notaIA). NO es C2PA y no se presenta
+//   como C2PA. La etiqueta de IA del paso 2 (al subirlo a TikTok) sigue siendo la protección principal.
 
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -16,6 +26,7 @@ import { createWriteStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { ErrorApp } from '../errores.js';
+import { MOTOR_VIDEO, MOTOR_VOZ } from '../../shared/datos.js';
 
 const BINARIO = process.env.VENDIVA_FFMPEG || 'ffmpeg';
 const ESPERA_MS = 60000;
@@ -25,6 +36,14 @@ export const VELOCIDAD_MAXIMA_VOZ = 1.2;
 // La voz termina un poco antes que la imagen, para que no se corte en la última palabra.
 const MARGEN_FINAL_S = 0.3;
 const APAGADO_S = 0.6;
+
+/**
+ * La nota que va en los metadatos ("comment") de todo MP4 que arma ffmpeg. Es solo texto: no es C2PA.
+ * @param {{ vozIA?: boolean }} opciones  vozIA: la voz es de IA (ElevenLabs), no la de ella.
+ */
+export function notaIA({ vozIA = false } = {}) {
+  return `Hecho con IA: video de ${MOTOR_VIDEO.nombre} (${MOTOR_VIDEO.modelo})${vozIA ? `, voz de IA de ${MOTOR_VOZ.nombre}` : ''}.`;
+}
 
 /** Cuánto dura un archivo de audio o video, en segundos (null si no se puede saber). */
 export function duracionDe(ruta) {
@@ -183,7 +202,7 @@ const noSePudo = () =>
  * Mezcla el video (un stream web de Runway) con el audio.
  * Devuelve { ruta, tamano, limpiar } del MP4 listo; hay que llamar a limpiar() al terminar de mandarlo.
  */
-export async function mezclarVozConVideo({ video, rutaVideo = null, audio, mime }) {
+export async function mezclarVozConVideo({ video, rutaVideo = null, audio, mime, vozIA = false }) {
   const carpeta = await fs.mkdtemp(path.join(os.tmpdir(), 'vendiva-voz-'));
   const limpiar = () => fs.rm(carpeta, { recursive: true, force: true }).catch(() => {});
   try {
@@ -204,6 +223,7 @@ export async function mezclarVozConVideo({ video, rutaVideo = null, audio, mime 
       '-af', filtro ? `${filtro},apad` : 'apad',
       '-c:a', 'aac', '-b:a', '128k',
       '-shortest', // el archivo dura lo que dura el video, nunca más
+      '-metadata', `comment=${notaIA({ vozIA })}`, // paso 4: el C2PA de Runway no sobrevive; queda esta nota
       '-movflags', '+faststart',
       salida,
     ]);
@@ -219,18 +239,19 @@ export async function mezclarVozConVideo({ video, rutaVideo = null, audio, mime 
 /**
  * Une varios clips de Runway (mismo modelo, mismo tamaño) en un solo MP4, uno detrás del otro.
  * Primero sin volver a procesar la imagen (rápido); si no se puede, la procesa de nuevo.
+ * El C2PA de cada clip se pierde al unir (ver arriba): el archivo unido lleva la nota de notaIA().
  */
 export async function unirClips(rutas, salida) {
   const lista = `${salida}.lista.txt`;
   await fs.writeFile(lista, rutas.map((r) => `file '${r.replace(/'/g, "'\\''")}'`).join('\n'));
   try {
-    await correr(['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', lista, '-c', 'copy', '-movflags', '+faststart', salida]);
+    await correr(['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', lista, '-c', 'copy', '-metadata', `comment=${notaIA()}`, '-movflags', '+faststart', salida]);
   } catch (err) {
     console.error(`[video] unir sin procesar falló, se procesa de nuevo: ${err.message.slice(0, 200)}`);
     const entradas = rutas.flatMap((r) => ['-i', r]);
     const filtro = `${rutas.map((_, i) => `[${i}:v]`).join('')}concat=n=${rutas.length}:v=1:a=0[v]`;
     try {
-      await correr(['-v', 'error', '-y', ...entradas, '-filter_complex', filtro, '-map', '[v]', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast', '-movflags', '+faststart', salida]);
+      await correr(['-v', 'error', '-y', ...entradas, '-filter_complex', filtro, '-map', '[v]', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast', '-metadata', `comment=${notaIA()}`, '-movflags', '+faststart', salida]);
     } catch (err2) {
       console.error(`[video] unir clips falló: ${err2.code === 'ENOENT' ? 'ffmpeg no está instalado' : err2.message}`);
       throw new ErrorApp(503, 'UNIR_FALLO', 'No pudimos preparar tu video. Intenta de nuevo en un momento; tu video sigue guardado.');

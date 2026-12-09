@@ -25,8 +25,8 @@ export function audio(segundos = 1, formato = 'mp3') {
 export function revisarMp4(bytes) {
   const archivo = path.join(carpeta, `revisar-${Date.now()}-${Math.random().toString(16).slice(2)}.mp4`);
   fs.writeFileSync(archivo, bytes);
-  const salida = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type:format=duration', '-of', 'json', archivo]).toString();
+  const salida = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type:format=duration:format_tags=comment', '-of', 'json', archivo]).toString();
   fs.rmSync(archivo);
   const j = JSON.parse(salida);
-  return { duracion: Number(j.format.duration), tiposDeStream: j.streams.map((x) => x.codec_type) };
+  return { duracion: Number(j.format.duration), tiposDeStream: j.streams.map((x) => x.codec_type), comentario: j.format.tags?.comment ?? null };
 }

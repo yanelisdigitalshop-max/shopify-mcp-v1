@@ -228,6 +228,20 @@ Los videos de Runway salen sin sonido. Cada video listo tiene «Voz del video»:
 - **Cada video tiene una sola voz;** la nueva reemplaza a la anterior. El audio (unos 10 segundos) se guarda en la base (`voces`) para unirlo al video.
 - **Al descargar**, ffmpeg une la voz con el video en una carpeta temporal que se borra al terminar; el archivo sale con `-con-voz.mp4`. El video sigue sin guardarse en el servidor. Si la voz cambia, el video vuelve a «sin descargar» para que baje el nuevo. El `Dockerfile` instala ffmpeg.
 
+### La «marca de IA» dentro del archivo (C2PA, paso 4 del plan de TikTok)
+
+Revisado el 9 dic 2026 con 8 clips reales de Runway (Gen-4 Turbo) y las voces guardadas:
+
+- **Runway sí la trae.** Cada clip lleva Content Credentials (C2PA): una caja `uuid` (d8fec3d6-1b0e-483c-9297-5828877ec481) con un manifiesto JUMBF firmado por «Runway AI» (`c2pa-rs` 0.90.5) que dice `trainedAlgorithmicMedia`. Runway dice en su página de seguridad que todo lo que genera lleva C2PA. Según las reglas de TikTok, TikTok la lee para poner la etiqueta de IA sola (confirmarlo en el Seller Center de TikTok).
+- **ffmpeg la borra.** Al unir los 2 clips (`unirClips`) o poner la voz (`mezclarVozConVideo`), la caja se pierde (se comprobó con los clips reales). Y no se puede «copiar»: la firma va atada a los bytes del archivo (`c2pa.hash.bmff`), así que en un archivo nuevo quedaría inválida, y solo Runway puede firmarla.
+- **Lo que hace Vendiva:**
+  - Video de **1 clip y sin voz**: se entrega byte por byte como llegó de Runway (también desde el almacén), **con su C2PA**.
+  - Lo que arma ffmpeg (2 clips, o con voz): lleva en sus metadatos `comment` = «Hecho con IA: video de Runway (Gen-4 Turbo).» (más «, voz de IA de ElevenLabs» si la voz es de IA). Es **solo una nota de texto: no es C2PA** y la app no la presenta como C2PA. TikTok probablemente no la lee.
+  - Por eso la protección principal sigue siendo la etiqueta de IA que ella activa al subir el video (las casillas del paso 2).
+- **ElevenLabs:** anunció C2PA para su audio (oct 2025), pero las voces guardadas en la base no lo traen, porque Vendiva ya las ajusta con ffmpeg al guardarlas. No se comprobó con un audio recién salido de ElevenLabs (cuesta unos centavos). De todos modos, la voz se pasa a AAC dentro del MP4, así que un C2PA del MP3 no podría pasar al video.
+- **Para más adelante:** la única forma de que un video unido o con voz lleve C2PA válido es que Vendiva firme su propio manifiesto (con el de Runway como «ingrediente»), con un certificado de firma reconocido. Eso necesita comprar el certificado y decidirlo aparte.
+- Pruebas: `tests/marca-ia.test.js`.
+
 ## Parte 5: Programar
 
 Su propio calendario de publicaciones (decisiones de la dueña, 27 nov 2026):

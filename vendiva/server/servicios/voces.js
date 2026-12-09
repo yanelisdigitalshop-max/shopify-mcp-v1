@@ -185,5 +185,5 @@ export async function quitarVoz(db, { usuariaId, videoId }) {
 
 /** La voz del video si tiene (para unirla al descargar), o null. */
 export async function vozOpcional(db, { usuariaId, videoId }) {
-  return (await db.query('select audio, mime from voces where video_id = $1 and usuaria_id = $2', [videoId, usuariaId])).rows[0] ?? null;
+  return (await db.query('select audio, mime, tipo from voces where video_id = $1 and usuaria_id = $2', [videoId, usuariaId])).rows[0] ?? null;
 }

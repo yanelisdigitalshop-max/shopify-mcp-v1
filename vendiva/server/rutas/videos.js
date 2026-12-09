@@ -179,8 +179,9 @@ export function rutasVideos({ db, reloj, ia, runway, voz, almacen }) {
     const conVoz = await vozOpcional(db, { usuariaId: req.usuariaId, videoId: id.data });
 
     // Con voz: se une al video en una carpeta temporal que se borra al terminar.
+    // Sin voz y de 1 clip, el archivo va tal cual llega de Runway: así conserva su C2PA (paso 4).
     let mezcla = null;
-    if (conVoz) mezcla = await mezclarVozConVideo({ video: webDelGuardado ?? archivo?.body, rutaVideo: unido?.ruta ?? null, audio: Buffer.from(conVoz.audio), mime: conVoz.mime });
+    if (conVoz) mezcla = await mezclarVozConVideo({ video: webDelGuardado ?? archivo?.body, rutaVideo: unido?.ruta ?? null, audio: Buffer.from(conVoz.audio), mime: conVoz.mime, vozIA: conVoz.tipo === 'ia' });
 
     res.status(200);
     res.set({
