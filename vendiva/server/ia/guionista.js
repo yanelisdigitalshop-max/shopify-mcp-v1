@@ -355,7 +355,7 @@ export const LARGO_PROMPT_RUNWAY = 1000;
  * sirve que le digan "no" y puede dibujar justo lo que se niega).
  */
 export const CIERRE_PROMPT_VIDEO =
-  'Medium shot: the whole product stands alone and perfectly still in the center of the frame, exactly as in the photo, sealed and closed as sold, filling about half of the frame height with clean space all around it. Its front label faces the camera and stays fully visible and sharp. The camera keeps the same distance the whole time.';
+  'Medium shot: the whole product stands alone and perfectly still in the center of the frame, exactly as in the photo, sealed and closed as sold, filling about half of the frame height with clean space all around it. Its front label faces the camera and stays fully visible and sharp. The background, surface, colors and light stay exactly as in the photo the whole time. The camera keeps the same distance the whole time.';
 
 /**
  * El movimiento de cámara lo decide la app, no Claude (prueba real del 9 dic 2026: Claude lo
@@ -363,7 +363,9 @@ export const CIERRE_PROMPT_VIDEO =
  */
 export const MOVIMIENTOS_CAMARA = {
   paneo: 'The camera pans slowly and smoothly from left to right in front of the product.',
-  giro: 'The camera orbits slowly and smoothly around the product and ends with the front label facing the camera.',
+  // Un arco corto, no una vuelta: con "orbit" Runway giraba los frascos hasta tapar uno con el
+  // otro y dejar las etiquetas de lado (prueba real del 9 dic 2026).
+  giro: 'The camera moves slowly and smoothly in a short, gentle arc of about 20 degrees in front of the product, so every front label keeps facing the camera.',
 };
 const MOVIMIENTO_DE_IDEA = { corto: ['paneo', 'giro', 'paneo'], desde_foto: ['paneo', 'giro', 'paneo'] };
 
@@ -431,8 +433,8 @@ Idea de este video: ${idea}${enPartes}
    - SOLO EL PRODUCTO en pantalla: sin manos, sin personas, sin caras, sin avatar. Nadie lo toca, lo sostiene ni lo aplica en la piel.
    - El producto queda QUIETO e igual que en la foto: misma forma, colores, empaque y tapa. No inventes partes, logos ni letras.
    - NADA de abrir el frasco: la tapa puesta, la bomba o el gotero sin tocar, nada se derrama ni sale del envase.
-   - La CÁMARA y el ENCUADRE ya están decididos y los agregamos nosotros al final: plano medio, el producto entero ocupando más o menos la mitad del alto, la etiqueta de frente, la cámara a la misma distancia todo el video y este movimiento: ${movimiento === 'giro' ? 'giro suave alrededor del producto (slow orbit)' : 'paneo despacio de izquierda a derecha (slow pan)'}. Tú NO escribas nada de cámara, encuadre ni distancia (ni las palabras camera, shot o frame).
-   - Formato vertical, ${segundos} segundos, buena luz suave, fondo limpio y liso de casa.
+   - La CÁMARA y el ENCUADRE ya están decididos y los agregamos nosotros al final: plano medio, el producto entero ocupando más o menos la mitad del alto, la etiqueta de frente, la cámara a la misma distancia todo el video y este movimiento: ${movimiento === 'giro' ? 'un arco corto y suave frente al producto (gentle arc), con las etiquetas siempre de frente' : 'paneo despacio de izquierda a derecha (slow pan)'}. Tú NO escribas nada de cámara, encuadre ni distancia (ni las palabras camera, shot o frame).
+   - Formato vertical, ${segundos} segundos. El FONDO, la superficie, los colores y la luz son los de la FOTO: descríbelos tal como se ven en ella (por ejemplo "a plain light gray background"), sin inventar otra habitación, otra pared ni otra luz. Si el video tiene 2 clips, los dos describen exactamente el mismo fondo y la misma luz, para que al unirlos no cambie el color.
    - Describe SOLO el producto quieto, la superficie, la escena y la luz, en presente y TODO EN POSITIVO: di lo que sí se ve (por ejemplo "a plain, clean background"). No uses no, not, without, never ni nothing, y no escribas palabras como hands, fingers, person, skin, face, open, pump, cap, text, subtitles, watermark o logo, ni siquiera para negarlas: la IA de video puede dibujarlas igual.
 2. El guion para usar este clip, en los dos modos (2 a 4 momentos, sumando unos ${segundos} segundos):
    - "conCamara": ella habla a la cámara antes o después del clip; "dices" y "haces".

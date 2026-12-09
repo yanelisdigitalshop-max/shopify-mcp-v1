@@ -117,7 +117,8 @@ test('cada clip dice su movimiento de cámara; en el video de 20 s el clip 2 hac
   assert.equal(movimientoDelClip('corto', 2, { numero: 2 }), 'paneo');
   const ia = iaQueResponde('A serum on a light counter.');
   const r = await pedir(ia, { parte: { numero: 2, anterior: plan('clip uno') } });
-  assert.match(ia.pedidos[0], /giro suave alrededor del producto \(slow orbit\)/);
+  assert.match(ia.pedidos[0], /un arco corto y suave frente al producto \(gentle arc\), con las etiquetas siempre de frente/);
+  assert.match(ia.pedidos[0], /los dos describen exactamente el mismo fondo y la misma luz/);
   assert.ok(r.contenido.prompt.endsWith(MOVIMIENTOS_CAMARA.giro));
 });
 
