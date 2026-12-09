@@ -29,7 +29,7 @@ import { ErrorRunway } from '../fuentes/runway.js';
 import { ErrorIA } from '../ia/claude.js';
 import { generarPlanVideo } from '../ia/guionista.js';
 import { traducirErrorIA, unaALaVez } from './creaciones.js';
-import { cobrar, devolverPorReferencia, renovarSiToca } from './creditos.js';
+import { cobrar, devolverPorReferencia, periodoDe, renovarSiToca } from './creditos.js';
 import { GUARDAR_INTENTOS, anotarHistorial, videoPublico } from './estado.js';
 
 const ESPERA_MAXIMA_MIN = 30; // si Runway no termina en 30 minutos, se da por fallido y se devuelve
@@ -554,7 +554,6 @@ async function abrirDescargaDeRunway({ db, runway, reloj, usuariaId, videoId, so
   return { archivo, unido: null, nombreArchivo };
 }
 
-/** Ya lo descargó completo: deja de mostrarse la advertencia. */
 // ── Etiqueta de IA antes de descargar (plan de TikTok, paso 2) ─────────────────
 // Según las reglas de TikTok, un video hecho con IA se sube con «Contenido generado por IA»
 // encendido, y uno de afiliada con el aviso de contenido comercial. Revisado el 9 dic 2026 con
@@ -569,10 +568,59 @@ export async function aceptarEtiquetasIA(db, { usuariaId, videoId, ahora }) {
   if (!r.rows.length) throw noEncontrado('Ese video');
 }
 
-/** Sin las dos casillas marcadas, el archivo no se entrega. */
-export async function exigirEtiquetasIA(db, { usuariaId, videoId }) {
-  const fila = (await db.query("select etiquetas_aceptadas_en from videos where id = $1 and usuaria_id = $2 and estado = 'listo'", [videoId, usuariaId])).rows[0];
+// ── ¿El producto se ve igual que el real? (plan de TikTok, paso 3) ─────────────
+// Según las reglas de TikTok, la IA no puede cambiar el color, la forma, el tamaño ni la etiqueta
+// del producto (confirmarlo en el Seller Center de TikTok). Antes de descargar, ella mira el video
+// y responde. Si se ve distinto fue un error de la IA: no se descarga y se le devuelve lo que pagó.
+
+/**
+ * Guarda su respuesta (una vez por video). Con "distinto", devuelve los créditos de video (o el
+ * video gratis del mes) una sola vez, anotado en movimientos como 'devolucion_producto_distinto'.
+ * @returns {{ revision: 'igual'|'distinto', creditosDevueltos: number, gratisDevuelto: boolean }}
+ */
+export async function revisarProducto(db, { usuariaId, videoId, igual, ahora }) {
+  const revision = igual ? 'igual' : 'distinto';
+  return db.tx(async (t) => {
+    const v = (await t.query("select * from videos where id = $1 and usuaria_id = $2 and estado = 'listo' for update", [videoId, usuariaId])).rows[0];
+    if (!v) throw noEncontrado('Ese video');
+    if (v.producto_revision) {
+      // Repetir la misma respuesta (por ejemplo, un toque doble) no cambia nada.
+      if (v.producto_revision === revision) return { revision, creditosDevueltos: 0, gratisDevuelto: false };
+      throw new ErrorApp(409, 'YA_REVISADO', 'Ya respondiste cómo se ve el producto en este video.');
+    }
+    await t.query('update videos set producto_revision = $2, producto_revisado_en = $3, actualizado_en = now() where id = $1', [v.id, revision, ahora]);
+    if (igual) return { revision, creditosDevueltos: 0, gratisDevuelto: false };
+
+    // Distinto: error de la IA. Se devuelve solo si todavía no lo había descargado.
+    const usuaria = (await t.query('select * from usuarias where id = $1 for update', [usuariaId])).rows[0];
+    let creditosDevueltos = 0;
+    let gratisDevuelto = false;
+    if (!v.descargado_en) {
+      creditosDevueltos = await devolverPorReferencia(t, usuariaId, v.id, { motivo: 'devolucion_producto_distinto' });
+      // El video gratis vuelve solo si es el de este mes (si no, sería un video gratis de más).
+      if (v.gratis && usuaria.video_gratis_usado && periodoDe(v.creado_en) === usuaria.periodo_creditos) {
+        await t.query('update usuarias set video_gratis_usado = false, actualizada_en = now() where id = $1', [usuariaId]);
+        gratisDevuelto = true;
+      }
+      if (creditosDevueltos) await t.query('update videos set creditos_cobrados = 0 where id = $1', [v.id]);
+    }
+    await anotarHistorial(t, usuariaId, 'video_producto_distinto', { videoId: v.id, creditos: creditosDevueltos, gratis: gratisDevuelto });
+    return { revision, creditosDevueltos, gratisDevuelto };
+  });
+}
+
+/** Antes de entregar el archivo: el producto se ve igual (paso 3) y las dos casillas marcadas (paso 2). */
+export async function exigirAntesDeDescargar(db, { usuariaId, videoId }) {
+  const fila = (
+    await db.query("select producto_revision, etiquetas_aceptadas_en from videos where id = $1 and usuaria_id = $2 and estado = 'listo'", [videoId, usuariaId])
+  ).rows[0];
   if (!fila) throw noEncontrado('Ese video');
+  if (fila.producto_revision === 'distinto') {
+    throw new ErrorApp(409, 'PRODUCTO_DISTINTO', 'Dijiste que el producto se ve distinto en este video, así que no se descarga. Puedes rehacerlo.');
+  }
+  if (fila.producto_revision !== 'igual') {
+    throw new ErrorApp(409, 'FALTA_REVISAR_PRODUCTO', 'Antes de descargarlo, mira el video completo y dinos si el producto se ve igual que el real.');
+  }
   if (!fila.etiquetas_aceptadas_en) {
     throw new ErrorApp(
       409,
@@ -582,6 +630,7 @@ export async function exigirEtiquetasIA(db, { usuariaId, videoId }) {
   }
 }
 
+/** Ya lo descargó completo: deja de mostrarse la advertencia. */
 export async function marcarDescargado(db, { usuariaId, videoId, ahora }) {
   await db.query('update videos set descargado_en = coalesce(descargado_en, $3), actualizado_en = now() where id = $1 and usuaria_id = $2', [
     videoId,

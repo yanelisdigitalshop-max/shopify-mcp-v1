@@ -126,11 +126,12 @@ export async function cobrar(t, usuaria, { costo, motivo, referencia, tipo = 'te
 }
 
 /** Devuelve exactamente lo cobrado, a la misma bolsa, cuando la creación no se pudo entregar. */
-export async function devolver(t, usuariaId, cobro, { referencia }) {
+/** `motivo` empieza siempre con "devolucion" (por ejemplo "devolucion_producto_distinto"). */
+export async function devolver(t, usuariaId, cobro, { referencia, motivo = 'devolucion' }) {
   if (!cobro || cobro.total === 0) return;
   for (const p of cobro.partes) {
     await t.query(`update usuarias set ${p.columna} = ${p.columna} + $2, actualizada_en = now() where id = $1`, [usuariaId, p.cantidad]);
-    await anotarMovimiento(t, { usuariaId, bolsa: p.bolsa, cantidad: p.cantidad, motivo: 'devolucion', referencia });
+    await anotarMovimiento(t, { usuariaId, bolsa: p.bolsa, cantidad: p.cantidad, motivo, referencia });
   }
 }
 
@@ -163,8 +164,9 @@ export async function renovarSiToca(t, usuaria, ahora = new Date()) {
  * Devuelve lo cobrado por una creación, buscándolo en el libro por su referencia.
  * Sirve cuando la falla llega más tarde (un video que Runway no terminó). No devuelve dos veces.
  */
-export async function devolverPorReferencia(t, usuariaId, referencia) {
-  const ya = await t.query("select 1 from movimientos_creditos where referencia = $1 and motivo = 'devolucion' limit 1", [referencia]);
+export async function devolverPorReferencia(t, usuariaId, referencia, { motivo = 'devolucion' } = {}) {
+  // Una sola devolución por referencia, sea cual sea su motivo.
+  const ya = await t.query("select 1 from movimientos_creditos where referencia = $1 and motivo like 'devolucion%' limit 1", [referencia]);
   if (ya.rows.length) return 0;
   const { rows } = await t.query(
     "select bolsa, -sum(cantidad)::int as cantidad from movimientos_creditos where referencia = $1 and usuaria_id = $2 and cantidad < 0 group by bolsa",
@@ -173,7 +175,7 @@ export async function devolverPorReferencia(t, usuariaId, referencia) {
   const columna = { plan: 'creditos_plan', video_plan: 'creditos_video_plan', paquete: 'creditos_paquete' };
   const partes = rows.filter((r) => r.cantidad > 0).map((r) => ({ bolsa: r.bolsa, columna: columna[r.bolsa], cantidad: r.cantidad }));
   const total = partes.reduce((n, p) => n + p.cantidad, 0);
-  await devolver(t, usuariaId, { partes, total }, { referencia });
+  await devolver(t, usuariaId, { partes, total }, { referencia, motivo });
   return total;
 }
 

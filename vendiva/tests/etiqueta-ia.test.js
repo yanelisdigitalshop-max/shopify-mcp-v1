@@ -35,6 +35,8 @@ async function videoListo() {
   await revisarVideos({ db: s.db, runway: rw });
   const v = (await estado(c)).videos[productoId].corto[0];
   assert.equal(v.estado, 'listo');
+  // Paso 3 (tiene sus propias pruebas): aquí ya dijo que el producto se ve igual.
+  await c.post(`/api/videos/${v.id}/revision`, { igual: true });
   return { c, usuariaId, productoId, id: v.id };
 }
 const bajar = (c, id) => fetch(`${s.base}/api/videos/${id}/descargar`, { headers: { cookie: c.cookie } });

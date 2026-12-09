@@ -59,6 +59,8 @@ export function videoPublico(v, voz = null, { almacenConectado = false } = {}) {
     descargado: Boolean(v.descargado_en),
     // Ya marcó las dos casillas de la etiqueta de IA: las descargas siguientes no vuelven a preguntar.
     etiquetasAceptadas: Boolean(v.etiquetas_aceptadas_en),
+    // ¿El producto se ve igual que el real? 'igual' | 'distinto' | null (todavía no respondió).
+    productoRevision: v.producto_revision ?? null,
     creadoEn: v.creado_en,
   };
 }

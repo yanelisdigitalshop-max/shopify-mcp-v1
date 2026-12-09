@@ -258,9 +258,20 @@ export function formatoNumero(n) {
   return String(Math.trunc(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
 
-// Reglas de TikTok (revisadas el 9 dic 2026): los videos y las voces hechos con IA se etiquetan
-// al subirlos, y los videos de afiliada llevan además el aviso de contenido comercial. Vendiva no
-// publica sola: se lo recuerda a ella en cada video listo. (Confirmar en el Seller Center de TikTok.)
+// Paso 3 del plan de TikTok: antes de las casillas, ella confirma que el producto se ve como el real.
+// Según las reglas de TikTok, la IA no puede cambiar el color, la forma, el tamaño ni la etiqueta del
+// producto (revisado el 9 dic 2026 con fuentes de terceros; confirmarlo en el Seller Center de TikTok).
+export const REVISION_PRODUCTO = {
+  pregunta: 'Mira el video completo. ¿El producto se ve igual que el real (color, forma, etiqueta, tamaño)?',
+  si: 'Sí, se ve igual',
+  no: 'No, se ve distinto',
+  porQue: 'Según las reglas de TikTok, la IA no puede cambiar cómo se ve el producto. Si se ve distinto, no lo descargues: te devolvemos lo que pagaste y puedes rehacerlo.',
+  distinto: 'Dijiste que el producto se ve distinto, así que este video no se descarga.',
+  devueltoGratis: 'Te devolvimos tu video gratis del mes.',
+  devueltoCreditos: (n) => `Te devolvimos ${n} ${n === 1 ? 'crédito' : 'créditos'} de video.`,
+  sinDevolucion: 'Este video ya lo habías descargado, así que no hay devolución.',
+};
+
 // Paso 2 del plan de TikTok: las dos casillas antes de la primera descarga de cada video de IA.
 // Según las reglas de TikTok (revisadas el 9 dic 2026 con fuentes de terceros; hay que
 // confirmarlas en el Seller Center de TikTok).
@@ -274,6 +285,9 @@ export const CASILLAS_ETIQUETA_IA = {
   porQue: 'Si no los enciendes, TikTok puede bajarle el alcance o borrar el video. Solo te lo preguntamos una vez por video.',
 };
 
+// Reglas de TikTok (revisadas el 9 dic 2026): los videos y las voces hechos con IA se etiquetan
+// al subirlos, y los videos de afiliada llevan además el aviso de contenido comercial. Vendiva no
+// publica sola: se lo recuerda a ella en cada video listo. (Confirmar en el Seller Center de TikTok.)
 export const AVISO_ETIQUETA_IA = {
   titulo: 'Antes de subirlo a TikTok',
   pasos: [

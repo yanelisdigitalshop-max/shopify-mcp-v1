@@ -163,6 +163,9 @@ export function ProveedorEstado({ children }) {
       // Parte 8, pagos opción (b): enlace de un solo uso para abrir los Planes en el navegador.
       enlaceWeb: () => api.post('/cuenta/enlace-web', { destino: 'planes' }),
 
+      // Paso 3 del plan de TikTok: ¿el producto se ve igual que el real? Con "no", se le devuelve lo pagado.
+      revisarProducto: (videoId, igual) => guardar(api.post(`/videos/${videoId}/revision`, { igual })),
+
       // Paso 2 del plan de TikTok: marcó las dos casillas (etiqueta de IA y aviso comercial) y descarga.
       async aceptarEtiquetasYDescargar(videoId) {
         await guardar(api.post(`/videos/${videoId}/etiquetas-ia`, { ia: true, comercial: true }));

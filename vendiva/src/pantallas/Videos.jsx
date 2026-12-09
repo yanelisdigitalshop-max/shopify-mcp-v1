@@ -14,7 +14,7 @@
 
 import { useRef, useState } from 'react';
 import { CheckCircle2, ChevronDown, Clapperboard, Cloud, Download, ImageOff, Image as IconoFoto, PlayCircle, Search, Sparkles, TriangleAlert, VolumeX } from 'lucide-react';
-import { AVISO_ETIQUETA_IA, CASILLAS_ETIQUETA_IA, DURACION_VIDEO_SEGUNDOS, MOTOR_VIDEO, TIPOS_VIDEO, VIDEOS_POR_TIPO, formatoNumero, videoDelPlan } from '../../shared/datos.js';
+import { AVISO_ETIQUETA_IA, CASILLAS_ETIQUETA_IA, DURACION_VIDEO_SEGUNDOS, MOTOR_VIDEO, REVISION_PRODUCTO, TIPOS_VIDEO, VIDEOS_POR_TIPO, formatoNumero, videoDelPlan } from '../../shared/datos.js';
 import { CreditNotice } from '../componentes/CreditNotice.jsx';
 import { BotonCopiar, SelectorModo } from '../componentes/ScriptCard.jsx';
 import { AvisoError, Boton, Casilla, Hoja, Puntos, Tarjeta } from '../componentes/base.jsx';
@@ -212,16 +212,30 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
   });
   const abrirEtiquetas = () => {
     conEtiquetas.limpiar();
+    revisar.limpiar();
     setMarcadas({ ia: false, comercial: false });
     setAdvertencia(false);
     setEtiquetas(true);
   };
+  // Paso 3: en la misma hoja, antes de las casillas, "¿el producto se ve igual que el real?".
+  // Con "No" no se descarga, se le devuelve lo que pagó y se le ofrece rehacer el video.
+  const [devolucion, setDevolucion] = useState(null); // lo que se devolvió, para decírselo ahora
+  const revisar = useAccion((igual) => acciones.revisarProducto(video.id, igual), {
+    alExito: (r, igual) => {
+      if (!igual) {
+        setDevolucion({ creditos: r.creditosDevueltos, gratis: r.gratisDevuelto });
+        setEtiquetas(false);
+      }
+    },
+  });
+  const distinto = video?.productoRevision === 'distinto';
+
   /** Todos los botones "Descargar" pasan por aquí. */
   const pedirDescarga = async () => {
-    if (!video.etiquetasAceptadas) return abrirEtiquetas();
+    if (video.productoRevision !== 'igual' || !video.etiquetasAceptadas) return abrirEtiquetas();
     const r = await descarga.ejecutar();
-    // El servidor dice que falta marcar las casillas (por ejemplo, el estado estaba viejo).
-    if (!r.ok && r.error?.codigo === 'FALTA_ETIQUETA_IA') {
+    // El servidor dice que falta algo (por ejemplo, el estado estaba viejo): se abre la hoja.
+    if (!r.ok && ['FALTA_ETIQUETA_IA', 'FALTA_REVISAR_PRODUCTO'].includes(r.error?.codigo)) {
       descarga.limpiar();
       abrirEtiquetas();
     }
@@ -242,7 +256,8 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
           <h4 className="text-lg font-bold leading-snug tracking-tight text-stone-900">{video?.titulo && listo ? video.titulo : nombre}</h4>
           {video?.titulo && listo && <p className="text-base text-stone-600">{nombre}</p>}
         </div>
-        {listo && <Sello tono={video.gratis ? 'ambar' : 'claro'}>{video.gratis ? 'Gratis' : `${video.creditosCobrados} créditos`}</Sello>}
+        {listo && !distinto && <Sello tono={video.gratis ? 'ambar' : 'claro'}>{video.gratis ? 'Gratis' : `${video.creditosCobrados} créditos`}</Sello>}
+        {listo && distinto && <Sello>Se ve distinto</Sello>}
       </div>
 
       {creandose && (
@@ -310,7 +325,31 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
             </p>
           )}
 
-          {video.descargado ? (
+          {distinto ? (
+            // Paso 3: dijo que el producto se ve distinto. No se descarga; se le ofrece rehacerlo.
+            <div className="rounded-2xl bg-amber-100 p-4 ring-1 ring-inset ring-amber-300/70" role="status">
+              <p className="flex items-start gap-2 text-base font-semibold leading-snug text-amber-950">
+                <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+                {REVISION_PRODUCTO.distinto}
+              </p>
+              {devolucion && (
+                <p className="mt-1.5 text-base leading-snug text-stone-800">
+                  {devolucion.gratis
+                    ? REVISION_PRODUCTO.devueltoGratis
+                    : devolucion.creditos > 0
+                      ? REVISION_PRODUCTO.devueltoCreditos(devolucion.creditos)
+                      : video.descargado
+                        ? REVISION_PRODUCTO.sinDevolucion
+                        : null}
+                </p>
+              )}
+              {!creandose && (
+                <Boton className="mt-3" icono={Clapperboard} onClick={abrirAviso}>
+                  Rehacer video · {gratis ? 'con tu video gratis' : `${costo} créditos`}
+                </Boton>
+              )}
+            </div>
+          ) : video.descargado ? (
             <>
               <p className="flex items-start gap-2 rounded-2xl bg-stone-100 px-4 py-3 text-base leading-snug text-stone-700" role="status">
                 <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-orange-800" aria-hidden="true" />
@@ -382,28 +421,47 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
       )}
 
       {listo && (
-        <Hoja abierta={etiquetas} alCerrar={() => !conEtiquetas.cargando && setEtiquetas(false)} titulo={CASILLAS_ETIQUETA_IA.titulo}>
-          <p className="text-lg leading-snug text-stone-700">{CASILLAS_ETIQUETA_IA.intro}</p>
-          <div className="mt-4 space-y-3">
-            {CASILLAS_ETIQUETA_IA.casillas.map((c) => (
-              <Casilla key={c.id} etiqueta={c.texto} marcada={marcadas[c.id]} alCambiar={(v) => setMarcadas((m) => ({ ...m, [c.id]: v }))} />
-            ))}
-          </div>
-          <p className="mt-3 text-base leading-snug text-stone-600">{CASILLAS_ETIQUETA_IA.porQue}</p>
-          {conEtiquetas.error && <AvisoError className="mt-4" error={conEtiquetas.error} alReintentar={conEtiquetas.reintentar} reintentando={conEtiquetas.cargando} />}
-          <div className="mt-6">
-            <Boton
-              icono={Download}
-              className="min-h-16 text-xl"
-              disabled={!marcadas.ia || !marcadas.comercial}
-              onClick={() => conEtiquetas.ejecutar()}
-              cargando={conEtiquetas.cargando}
-              textoCargando="Descargando…"
-            >
-              Descargar video
-            </Boton>
-            {(!marcadas.ia || !marcadas.comercial) && <p className="mt-2 text-center text-base text-stone-600">Marca las dos casillas para descargar.</p>}
-          </div>
+        <Hoja abierta={etiquetas} alCerrar={() => !conEtiquetas.cargando && !revisar.cargando && setEtiquetas(false)} titulo={CASILLAS_ETIQUETA_IA.titulo}>
+          {video.productoRevision !== 'igual' ? (
+            // Paso 3: primero, ¿el producto se ve igual que el real?
+            <>
+              <p className="text-xl font-semibold leading-snug text-stone-900">{REVISION_PRODUCTO.pregunta}</p>
+              <p className="mt-3 text-base leading-snug text-stone-600">{REVISION_PRODUCTO.porQue}</p>
+              {revisar.error && <AvisoError className="mt-4" error={revisar.error} alReintentar={revisar.reintentar} reintentando={revisar.cargando} />}
+              <div className="mt-6 space-y-3">
+                <Boton icono={CheckCircle2} className="min-h-14 text-lg" onClick={() => revisar.ejecutar(true)} disabled={revisar.cargando}>
+                  {REVISION_PRODUCTO.si}
+                </Boton>
+                <Boton variante="secundario" icono={TriangleAlert} className="min-h-14 text-lg" onClick={() => revisar.ejecutar(false)} disabled={revisar.cargando}>
+                  {REVISION_PRODUCTO.no}
+                </Boton>
+              </div>
+            </>
+          ) : (
+            <>
+            <p className="text-lg leading-snug text-stone-700">{CASILLAS_ETIQUETA_IA.intro}</p>
+            <div className="mt-4 space-y-3">
+              {CASILLAS_ETIQUETA_IA.casillas.map((c) => (
+                <Casilla key={c.id} etiqueta={c.texto} marcada={marcadas[c.id]} alCambiar={(v) => setMarcadas((m) => ({ ...m, [c.id]: v }))} />
+              ))}
+            </div>
+            <p className="mt-3 text-base leading-snug text-stone-600">{CASILLAS_ETIQUETA_IA.porQue}</p>
+            {conEtiquetas.error && <AvisoError className="mt-4" error={conEtiquetas.error} alReintentar={conEtiquetas.reintentar} reintentando={conEtiquetas.cargando} />}
+            <div className="mt-6">
+              <Boton
+                icono={Download}
+                className="min-h-16 text-xl"
+                disabled={!marcadas.ia || !marcadas.comercial}
+                onClick={() => conEtiquetas.ejecutar()}
+                cargando={conEtiquetas.cargando}
+                textoCargando="Descargando…"
+              >
+                Descargar video
+              </Boton>
+              {(!marcadas.ia || !marcadas.comercial) && <p className="mt-2 text-center text-base text-stone-600">Marca las dos casillas para descargar.</p>}
+            </div>
+            </>
+          )}
         </Hoja>
       )}
 
@@ -415,7 +473,7 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
 
       {accion.error && !aviso && <AvisoError className="mt-3" error={accion.error} alReintentar={abrirAviso} />}
 
-      {!creandose && (
+      {!creandose && !(listo && distinto) && (
         <Boton variante={listo ? 'secundario' : gratis ? 'primario' : 'suave'} className="mt-3 min-h-12" icono={Clapperboard} onClick={abrirAviso}>
           {listo ? 'Otra versión' : 'Crear'} · {gratis ? 'con tu video gratis' : `${costo} créditos`}
         </Boton>
