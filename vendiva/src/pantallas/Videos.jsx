@@ -19,6 +19,7 @@ import { CreditNotice } from '../componentes/CreditNotice.jsx';
 import { BotonCopiar, SelectorModo } from '../componentes/ScriptCard.jsx';
 import { AvisoError, Boton, Casilla, Hoja, Puntos, Tarjeta } from '../componentes/base.jsx';
 import { useAccion, useEstado } from '../estado/Estado.jsx';
+import { EnlaceReglas } from './Reglas.jsx';
 import { VozDelVideo } from '../componentes/VozDelVideo.jsx';
 import { BotonProgramar } from '../componentes/Programar.jsx';
 import { esApp } from '../nativo.js';
@@ -391,7 +392,7 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
             )
           )}
           {descarga.error && !advertencia && <AvisoError error={descarga.error} alReintentar={descarga.reintentar} reintentando={descarga.cargando} />}
-          <AvisoEtiquetaIA vozIA={video.voz?.tipo === 'ia'} />
+          <AvisoEtiquetaIA vozIA={video.voz?.tipo === 'ia'} irA={irA} productoId={producto.id} />
           <BotonProgramar que={{ tipo: 'video', videoId: video.id }} titulo={video.titulo ?? nombre} />
           <VozDelVideo video={video} nombre={nombre} producto={producto} irA={irA} />
           <GuionDelVideo video={video} modo={modo} alCambiarModo={alCambiarModo} />
@@ -602,8 +603,11 @@ export function SeccionVideos({ producto, modoPreferido, irA }) {
   );
 }
 
-/** Recordatorio de las reglas de TikTok: etiqueta de IA y aviso comercial al subir el video. */
-function AvisoEtiquetaIA({ vozIA }) {
+/**
+ * Recordatorio de las reglas de TikTok: etiqueta de IA y aviso comercial al subir el video.
+ * Con el enlace a la pantalla de reglas (paso 6); «Volver» regresa a este mismo producto.
+ */
+export function AvisoEtiquetaIA({ vozIA, irA, productoId }) {
   return (
     <div className="rounded-2xl bg-violet-50 p-4 ring-1 ring-inset ring-violet-200" role="note">
       <p className="flex items-center gap-2 text-base font-bold text-violet-950">
@@ -617,6 +621,7 @@ function AvisoEtiquetaIA({ vozIA }) {
       </ol>
       {vozIA && <p className="mt-2 text-base leading-snug text-stone-700">{AVISO_ETIQUETA_IA.vozIA}</p>}
       <p className="mt-2 text-base leading-snug text-stone-600">{AVISO_ETIQUETA_IA.porQue}</p>
+      {irA && <EnlaceReglas className="mt-1" irA={irA} volver={{ volverA: 'hoy', volverFoco: { productoId } }} />}
     </div>
   );
 }

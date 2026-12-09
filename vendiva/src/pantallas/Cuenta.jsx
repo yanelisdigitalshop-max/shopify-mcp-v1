@@ -6,6 +6,7 @@ import { MODOS_GRABACION, NEGOCIO, OBJETIVOS, PLANES, REDES, formatoNumero, obje
 import { AvisoError, Boton, Campo, Hoja, Opcion, Tarjeta } from '../componentes/base.jsx';
 import { useAccion, useEstado } from '../estado/Estado.jsx';
 import { BotonAtras } from './Acceso.jsx';
+import { EnlaceReglas } from './Reglas.jsx';
 import { AvisoMetaQuitada } from '../componentes/AvisoMetaQuitada.jsx';
 import { ICONO_MODO, ICONO_OBJETIVO } from './Registro.jsx';
 
@@ -114,7 +115,7 @@ function HojaBorrar({ abierta, alCerrar }) {
   );
 }
 
-export function Cuenta({ alVolver }) {
+export function Cuenta({ alVolver, irA }) {
   const { datos, acciones, metaQuitada: metaQuitadaAntes } = useEstado();
   const { usuaria, perfil, historial } = datos;
   const [guardado, setGuardado] = useState(false);
@@ -281,7 +282,11 @@ export function Cuenta({ alVolver }) {
         </Boton>
       </section>
 
-      <section className="mt-10 space-y-3" aria-label="Privacidad y cuenta">
+      <section className="mt-10" aria-label="Reglas de TikTok">
+        <EnlaceReglas irA={irA} volver={{ volverA: 'cuenta' }} />
+      </section>
+
+      <section className="mt-6 space-y-3" aria-label="Privacidad y cuenta">
         <div className="grid grid-cols-2 gap-3">
           <a href="/privacidad" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-white px-3 text-base font-semibold text-stone-800 ring-1 ring-inset ring-stone-300">
             <ShieldCheck className="h-5 w-5 shrink-0" aria-hidden="true" />

@@ -265,6 +265,27 @@ export function formatoNumero(n) {
 // Tope de publicaciones programadas por día (el día se cuenta en ZONA_HORARIA). La dueña puede cambiarlo.
 export const MAX_PUBLICACIONES_POR_DIA = 3;
 
+// Paso 6 del plan de TikTok: la pantalla «Reglas de TikTok para no tener problemas» (#reglas). Se llega
+// desde Cuenta y desde el recuadro morado de cada video. Se lee en menos de un minuto.
+// Reglas revisadas el 9 dic 2026 con fuentes de terceros: confirmarlas en el Seller Center de TikTok
+// (y cambiar `revisado` cuando se vuelvan a revisar). Sin números de artículo.
+export const REGLAS_TIKTOK = {
+  titulo: 'Reglas de TikTok para no tener problemas',
+  revisado: 'Revisado: 9 dic 2026',
+  intro: 'Tú decides qué publicas. Esto es lo más importante según las reglas de TikTok, en palabras simples:',
+  reglas: [
+    'Enciende «Contenido generado por IA» en todo video o voz hecho con IA.',
+    'Enciende el aviso de contenido comercial en los videos de afiliada.',
+    'Solo di "yo lo uso" si es verdad y lo dices tú, con tu voz y tu cara.',
+    'Nada de promesas médicas ni resultados garantizados.',
+    'El producto tiene que verse como es.',
+    'No subas el mismo video en varias cuentas; mezcla tus manos o tu voz con el video de IA.',
+    `No más de ${MAX_PUBLICACIONES_POR_DIA} publicaciones al día.`,
+    'Las reglas cambian: revisa el Seller Center de TikTok.',
+  ],
+  enlace: 'Ver las reglas de TikTok',
+};
+
 // Tope de devoluciones por "producto distinto" al mes (créditos de video o video gratis), para que no se abuse.
 export const MAX_DEVOLUCIONES_DISTINTO_MES = 2;
 

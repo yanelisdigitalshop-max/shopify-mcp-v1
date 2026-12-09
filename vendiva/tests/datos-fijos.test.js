@@ -128,5 +128,5 @@ test('cada video listo recuerda las reglas de TikTok: etiqueta de IA y aviso com
   assert.match(AVISO_ETIQUETA_IA.pasos[0], /Contenido generado por IA/);
   assert.match(AVISO_ETIQUETA_IA.pasos[1], /contenido comercial/);
   const pantalla = fs.readFileSync(new URL('../src/pantallas/Videos.jsx', import.meta.url), 'utf8');
-  assert.match(pantalla, /<AvisoEtiquetaIA vozIA=\{video\.voz\?\.tipo === 'ia'\} \/>/, 'sale en la tarjeta del video listo');
+  assert.match(pantalla, /<AvisoEtiquetaIA vozIA=\{video\.voz\?\.tipo === 'ia'\} irA=\{irA\} productoId=\{producto\.id\} \/>/, 'sale en la tarjeta del video listo (con el enlace a las reglas, paso 6)');
 });

@@ -6,7 +6,7 @@
 
 import { NEGOCIO, ORDEN_PLANES, PAQUETES_CREDITOS, PLANES } from './datos.js';
 
-export const VERSION_TERMINOS = 'borrador-2026-11-27';
+export const VERSION_TERMINOS = 'borrador-2026-12-09'; // 9 dic: se agregó «Lo que publicas en TikTok» (paso 6 del plan de TikTok)
 export const TERMINOS_ES_BORRADOR = true;
 
 const planesDePago = ORDEN_PLANES.filter((id) => id !== 'gratis')
@@ -56,6 +56,12 @@ export const TERMINOS = [
     titulo: 'Quién procesa el pago',
     texto:
       'Los pagos los procesa Stripe. Vendiva no ve ni guarda los números de tu tarjeta. Según tu forma de pago (por ejemplo Klarna), pueden aplicar también las condiciones de ese servicio.',
+  },
+  {
+    // Paso 6 del plan de TikTok. BORRADOR PARA REVISAR CON EL ABOGADO antes de usarlo de verdad.
+    titulo: 'Lo que publicas en TikTok (borrador para revisar con el abogado)',
+    texto:
+      'Tú decides qué publicas en TikTok y eres responsable de cumplir sus reglas; Vendiva te ayuda a cumplirlas. Vendiva no publica por ti ni entra a tus cuentas: tú subes cada video. Las reglas de TikTok cambian; las más importantes están en la app, en «Reglas de TikTok».',
   },
   {
     titulo: 'Impuestos',

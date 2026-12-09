@@ -14,10 +14,12 @@ import { Planes } from './pantallas/Planes.jsx';
 import { Productos } from './pantallas/Productos.jsx';
 import { Agente } from './pantallas/Proximamente.jsx';
 import { Registro } from './pantallas/Registro.jsx';
+import { Reglas } from './pantallas/Reglas.jsx';
 import { Vitrina } from './pantallas/Vitrina.jsx';
 import { PaginaPublica, RUTAS_PUBLICAS } from './pantallas/Publicas.jsx';
 
-const PANTALLAS = { hoy: Hoy, productos: Productos, vitrina: Vitrina, agente: Agente, planes: Planes, cuenta: Cuenta };
+// reglas: «Reglas de TikTok» (paso 6 del plan de TikTok); no tiene pestaña, se llega desde Cuenta y desde cada video.
+const PANTALLAS = { hoy: Hoy, productos: Productos, vitrina: Vitrina, agente: Agente, planes: Planes, cuenta: Cuenta, reglas: Reglas };
 const VALIDAS = new Set(Object.keys(PANTALLAS));
 const leerHash = () => {
   const id = window.location.hash.replace('#', '');
