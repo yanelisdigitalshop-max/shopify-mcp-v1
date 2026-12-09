@@ -313,10 +313,12 @@ Devuelve este JSON:
 
 // Qué hace cada uno de los 3 videos de cada tipo.
 export const IDEAS_VIDEO = {
+  // Solo el producto, quieto, y un movimiento de cámara simple (prueba real del 9 dic 2026:
+  // con manos aplicando el producto, Runway deformaba las manos, la etiqueta y el frasco).
   corto: [
-    'El producto en uso: unas manos lo usan de forma natural, como en la vida real.',
-    'Problema y solución: primero se ve la molestia, luego el producto la resuelve.',
-    'Detalle de cerca: textura, forma y acabado del producto, con movimiento suave.',
+    'Presentación: el producto quieto sobre una superficie limpia, con la etiqueta de frente, y la cámara se acerca despacio.',
+    'Giro suave: la cámara gira despacio alrededor del producto, que no se mueve, y termina con la etiqueta de frente.',
+    'Paneo con luz: la cámara pasa despacio de un lado al otro frente al producto mientras una luz suave lo recorre.',
   ],
   desde_foto: [
     'Acercamiento lento a la foto del producto, como presentándolo.',
@@ -338,7 +340,7 @@ const esquemaVideo = z.object({
 // Videos de 20 s (plan Gratis): cada clip de 10 s tiene su papel en el video.
 const PAPEL_DEL_CLIP = {
   1: 'Es el CLIP 1 de 2 (segundos 0 a 10 del video): abre con un gancho fuerte en los primeros 3 segundos y presenta el producto.',
-  2: 'Es el CLIP 2 de 2 (segundos 10 a 20 del video): sigue donde terminó el clip 1, con otro gancho que retome la atención, muestra el resultado o el beneficio y cierra invitando a ver el producto. Tiene que verse distinto del clip 1 (otro ángulo u otra acción), pero con la misma escena y la misma luz.',
+  2: 'Es el CLIP 2 de 2 (segundos 10 a 20 del video): sigue donde terminó el clip 1, con otro gancho que retome la atención y cierra invitando a ver el producto. El beneficio lo cuenta su voz en el guion, no la imagen: en la imagen sigue solo el producto, quieto, con OTRO movimiento de cámara simple (si el clip 1 se acerca, este gira despacio o hace un paneo lento), en la misma escena y con la misma luz.',
 };
 
 /**
@@ -346,7 +348,16 @@ const PAPEL_DEL_CLIP = {
  * y el guion para usar ese clip en los dos modos. Runway hace el video SIN sonido:
  * la voz la pone ella.
  */
-export function generarPlanVideo(ia, { perfil, producto, tipo, indice, segundos, ahora, parte = null }) {
+/** Runway acepta hasta 1.000 caracteres en promptText. */
+export const LARGO_PROMPT_RUNWAY = 1000;
+/**
+ * Se agrega al final de cada prompt de video (en inglés, en positivo: a la IA de video no le
+ * sirve que le digan "no" y puede dibujar justo lo que se niega).
+ */
+export const CIERRE_PROMPT_VIDEO =
+  'The product stands alone and perfectly still in the center of the frame, exactly as in the photo, sealed and closed as sold. Its front label faces the camera and stays fully visible and sharp, never in extreme close-up. Only the camera moves, slowly and smoothly, in one simple motion.';
+
+export async function generarPlanVideo(ia, { perfil, producto, tipo, indice, segundos, ahora, parte = null }) {
   const idea = IDEAS_VIDEO[tipo][indice - 1];
   // parte = { numero: 1 | 2, anterior?: plan del clip 1 } solo en los videos de 20 s (2 clips).
   const enPartes = parte
@@ -359,15 +370,18 @@ export function generarPlanVideo(ia, { perfil, producto, tipo, indice, segundos,
 Vamos a crear un video vertical de ${segundos} segundos con una IA de video (Runway) a partir de la FOTO de este producto. El video sale sin sonido; ella le pone su voz.
 Idea de este video: ${idea}${enPartes}
 
-1. "prompt": las instrucciones para la IA de video, EN INGLÉS, de 400 a 900 caracteres. Reglas:
-   - Parte de la foto: el producto debe verse igual que en la foto (misma forma, colores y empaque). No inventes partes, logos ni letras.
-   - Formato vertical, ${segundos} segundos, movimiento de cámara suave y realista, buena luz, fondo limpio de casa.
-   - Nada de caras ni personas hablando, nada de avatar: como mucho se ven manos.
-   - Sin texto en la imagen, sin subtítulos, sin marcas de agua.
-   - Describe la escena y el movimiento en orden, en presente.
+1. "prompt": las instrucciones para la IA de video, EN INGLÉS, de 300 a 700 caracteres. Reglas:
+   - SOLO EL PRODUCTO en pantalla: sin manos, sin personas, sin caras, sin avatar. Nadie lo toca, lo sostiene ni lo aplica en la piel.
+   - El producto queda QUIETO e igual que en la foto: misma forma, colores, empaque y tapa. No inventes partes, logos ni letras.
+   - NADA de abrir el frasco: la tapa puesta, la bomba o el gotero sin tocar, nada se derrama ni sale del envase.
+   - UN SOLO movimiento de cámara, simple y lento: acercamiento lento (slow push-in), giro suave alrededor del producto (slow orbit) o paneo despacio (slow pan). Sin cortes ni movimientos rápidos.
+   - La etiqueta DE FRENTE a la cámara y entera en el cuadro. Sin primer plano extremo sobre las letras.
+   - Formato vertical, ${segundos} segundos, buena luz suave, fondo limpio de casa.
+   - Sin texto agregado en la imagen, sin subtítulos, sin marcas de agua.
+   - Describe SOLO lo que se ve (el producto quieto y cómo se mueve la cámara), en presente. No escribas palabras como hands, fingers, person, skin, face, open, pump o cap, ni siquiera para negarlas: la IA de video puede dibujarlas igual.
 2. El guion para usar este clip, en los dos modos (2 a 4 momentos, sumando unos ${segundos} segundos):
    - "conCamara": ella habla a la cámara antes o después del clip; "dices" y "haces".
-   - "sinCamara": el clip y sus manos; "seVe" y "seEscucha" (su voz encima). Su cara no sale.
+   - "sinCamara": el clip del producto con su voz encima; "seVe" (lo que se ve en el clip: el producto y el movimiento de cámara) y "seEscucha". Su cara no sale.
 3. "textoEnPantalla": un texto corto para poner encima del clip, o vacío.
 4. "titulo": nombre corto del video, en español.${parte ? '\n5. "gancho": la frase corta que engancha al empezar este clip (la dice su voz o va en pantalla), en español.' : ''}
 
@@ -380,7 +394,10 @@ Devuelve este JSON:
   "textoEnPantalla": ""${parte ? ',\n  "gancho": ""' : ''}
 }`;
 
-  return pedirJson(ia, { instrucciones, esquema: esquemaVideo, maxTokens: 4000, esfuerzo: 'low' });
+  const r = await pedirJson(ia, { instrucciones, esquema: esquemaVideo, maxTokens: 4000, esfuerzo: 'low' });
+  // Cierre fijo en todos los prompts: repite las reglas en positivo, aunque Claude se desvíe.
+  const propio = r.contenido.prompt.slice(0, LARGO_PROMPT_RUNWAY - CIERRE_PROMPT_VIDEO.length - 1).trim();
+  return { ...r, contenido: { ...r.contenido, prompt: `${propio} ${CIERRE_PROMPT_VIDEO}` } };
 }
 
 // ── Parte 6: textos para sus otras redes (1 crédito de texto por red) ──────────

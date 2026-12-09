@@ -81,7 +81,8 @@ test('Gratis: el video gratis es de 20 s (2 clips de 10 s), con aviso confirmado
   for (const l of crearLl) {
     assert.equal(l.segundos, 10);
     assert.equal(l.imagen, `data:image/jpeg;base64,${Buffer.from('foto de https://s.500fd.com/tt_product/foto0.jpeg').toString('base64')}`);
-    assert.match(l.prompt, /No faces/);
+    assert.match(l.prompt, /The product stands alone and perfectly still/, 'cada clip lleva el cierre fijo');
+    assert.ok(l.prompt.length <= 1000);
   }
 
   // Claude escribió un plan por clip: cada uno con su papel, su prompt, su guion y su gancho.
@@ -92,7 +93,8 @@ test('Gratis: el video gratis es de 20 s (2 clips de 10 s), con aviso confirmado
   assert.match(pedidos[1], /Es el CLIP 2 de 2 \(segundos 10 a 20 del video\)/);
   assert.match(pedidos[1], /Así es el clip 1/, 'el clip 2 conoce al clip 1 para seguir la historia');
   for (const p of pedidos) {
-    assert.match(p, /Nada de caras ni personas hablando, nada de avatar/);
+    assert.match(p, /SOLO EL PRODUCTO en pantalla: sin manos, sin personas, sin caras, sin avatar/);
+    assert.match(p, /NADA de abrir el frasco/);
     assert.match(p, /"gancho"/);
   }
 

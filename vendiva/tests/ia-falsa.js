@@ -56,14 +56,14 @@ export const GIFS = {
 
 export const PLAN_VIDEO = {
   titulo: 'El cepillo en uso',
-  prompt: 'Vertical close-up of the hair brush from the photo on a clean bathroom counter. Hands pick it up and brush a wavy lock slowly; soft daylight; the camera pushes in gently. No faces, no text.',
+  prompt: 'Vertical shot of the hair brush from the photo standing on a clean bathroom counter, front label facing the camera, soft daylight. The camera pushes in slowly and gently toward the brush.',
   conCamara: [
     { tiempo: '0-3 s', dices: 'Mira cómo se usa.', haces: 'Sostienes el cepillo.' },
     { tiempo: '3-10 s', dices: 'Así de fácil.', haces: 'Pones el clip.' },
   ],
   sinCamara: [
     { tiempo: '0-5 s', seVe: 'El clip del cepillo.', seEscucha: 'Mira cómo se usa.' },
-    { tiempo: '5-10 s', seVe: 'Tus manos con el cepillo.', seEscucha: 'Así de fácil.' },
+    { tiempo: '5-10 s', seVe: 'La cámara se acerca al cepillo.', seEscucha: 'Así de fácil.' },
   ],
   textoEnPantalla: 'Sin calor',
   gancho: '¿Sigues usando la plancha?',
