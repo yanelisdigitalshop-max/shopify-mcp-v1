@@ -163,6 +163,12 @@ export function ProveedorEstado({ children }) {
       // Parte 8, pagos opción (b): enlace de un solo uso para abrir los Planes en el navegador.
       enlaceWeb: () => api.post('/cuenta/enlace-web', { destino: 'planes' }),
 
+      // Paso 2 del plan de TikTok: marcó las dos casillas (etiqueta de IA y aviso comercial) y descarga.
+      async aceptarEtiquetasYDescargar(videoId) {
+        await guardar(api.post(`/videos/${videoId}/etiquetas-ia`, { ia: true, comercial: true }));
+        return this.descargarVideo(videoId);
+      },
+
       // Baja el archivo al teléfono; el servidor lo marca como descargado y se trae el estado nuevo.
       async descargarVideo(videoId) {
         const r = await api.descargar(`/videos/${videoId}/descargar`);

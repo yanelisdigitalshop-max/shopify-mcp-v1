@@ -92,6 +92,7 @@ test('guardado: se ve y se descarga desde el almacén aunque Runway ya lo haya b
   assert.equal(fuera.status, 416);
   await fuera.arrayBuffer();
 
+  await c.post(`/api/videos/${id}/etiquetas-ia`, { ia: true, comercial: true }); // paso 2: las dos casillas
   const d = await fetch(`${s.base}/api/videos/${id}/descargar`, { headers: { cookie: c.cookie } });
   assert.equal(d.status, 200);
   assert.match(d.headers.get('content-disposition'), /-video-corto-1\.mp4"$/);
@@ -138,6 +139,7 @@ test('guardado y con voz: la descarga junta la voz con el video guardado (sin pe
     });
     assert.equal(grabar.status, 201);
     await grabar.arrayBuffer();
+    await c.post(`/api/videos/${id}/etiquetas-ia`, { ia: true, comercial: true }); // paso 2: las dos casillas
     rw.vencerEnlaces();
     rw.llamadas.length = 0;
     const d = await fetch(`${s.base}/api/videos/${id}/descargar`, { headers: { cookie: c.cookie } });

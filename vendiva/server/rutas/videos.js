@@ -2,7 +2,9 @@
 //   POST /api/productos/:id/videos   { tipo: 'corto'|'desde_foto', indice: 1..3, costoAceptado }
 //   GET  /api/videos/:id/ver         -> lleva al video (con un enlace fresco de Runway)
 //   GET  /api/videos/:id/descargar   -> el archivo, directo de Runway al teléfono (no se guarda aquí);
-//                                       si tiene voz, se le une al momento
+//                                       si tiene voz, se le une al momento. Solo si ya marcó las
+//                                       dos casillas de la etiqueta de IA (si no, 409 FALTA_ETIQUETA_IA)
+//   POST /api/videos/:id/etiquetas-ia { ia: true, comercial: true } las dos casillas, una vez por video
 //   POST /api/videos/:id/voz-real     el audio que ella grabó (cuerpo binario, tipo audio/*). Gratis.
 //   POST /api/videos/:id/voz-ia       { costoAceptado } voz de IA de ElevenLabs (2 créditos de texto)
 //   GET  /api/videos/:id/voz          el audio de la voz, para escucharla con el video
@@ -16,7 +18,7 @@ import { z } from 'zod';
 import { noEncontrado } from '../errores.js';
 import { validar, esquemaUuid } from '../validacion.js';
 import { exigirSesion } from '../auth/sesiones.js';
-import { abrirDescarga, abrirGuardado, archivoUnido, crearVideo, enlaceVideo, marcarDescargado } from '../servicios/videos.js';
+import { abrirDescarga, abrirGuardado, aceptarEtiquetasIA, archivoUnido, crearVideo, enlaceVideo, exigirEtiquetasIA, marcarDescargado } from '../servicios/videos.js';
 import { construirEstado } from '../servicios/estado.js';
 import { mezclarVozConVideo } from '../servicios/mezcla.js';
 import { AUDIO_MAXIMO_BYTES, audioDeVoz, crearVozIA, guardarVozReal, quitarVoz, vozOpcional } from '../servicios/voces.js';
@@ -30,6 +32,14 @@ const esquemaVideo = z
   .strict();
 
 const esquemaVozIA = z.object({ costoAceptado: z.number().int().min(0).max(1000).optional() }).strict();
+
+// Las dos casillas, marcadas: si falta una, no se acepta.
+const esquemaEtiquetasIA = z
+  .object({
+    ia: z.literal(true, { error: 'Marca la casilla de «Contenido generado por IA».' }),
+    comercial: z.literal(true, { error: 'Marca la casilla del aviso de contenido comercial.' }),
+  })
+  .strict();
 
 export function rutasVideos({ db, reloj, ia, runway, voz, almacen }) {
   const r = Router();
@@ -121,9 +131,19 @@ export function rutasVideos({ db, reloj, ia, runway, voz, almacen }) {
     res.redirect(302, url);
   });
 
+  // Paso 2 del plan de TikTok: las dos casillas, una vez por video, antes de la primera descarga.
+  r.post('/videos/:id/etiquetas-ia', exigirSesion, async (req, res) => {
+    const videoId = idDeVideo(req);
+    validar(esquemaEtiquetasIA, req.body);
+    await aceptarEtiquetasIA(db, { usuariaId: req.usuariaId, videoId, ahora: reloj() });
+    await responderEstado(req, res);
+  });
+
   r.get('/videos/:id/descargar', exigirSesion, async (req, res) => {
     const id = esquemaUuid.safeParse(req.params.id);
     if (!id.success) throw noEncontrado('Ese video');
+    // Sin las dos casillas marcadas no se entrega el archivo (409 FALTA_ETIQUETA_IA).
+    await exigirEtiquetasIA(db, { usuariaId: req.usuariaId, videoId: id.data });
     const { archivo, unido, guardado, nombreArchivo } = await abrirDescarga({ db, runway, reloj, almacen, usuariaId: req.usuariaId, videoId: id.data });
     // El guardado en el almacén llega como stream de Node; Runway, como stream web.
     const webDelGuardado = guardado ? Readable.toWeb(guardado.cuerpo) : null;

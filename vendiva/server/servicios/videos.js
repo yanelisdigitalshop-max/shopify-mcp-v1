@@ -555,6 +555,33 @@ async function abrirDescargaDeRunway({ db, runway, reloj, usuariaId, videoId, so
 }
 
 /** Ya lo descargó completo: deja de mostrarse la advertencia. */
+// ── Etiqueta de IA antes de descargar (plan de TikTok, paso 2) ─────────────────
+// Según las reglas de TikTok, un video hecho con IA se sube con «Contenido generado por IA»
+// encendido, y uno de afiliada con el aviso de contenido comercial. Revisado el 9 dic 2026 con
+// fuentes de terceros: HAY QUE CONFIRMARLO en el Seller Center de TikTok.
+
+/** Ella marcó las dos casillas para este video. Se guarda la primera vez; repetirlo no cambia nada. */
+export async function aceptarEtiquetasIA(db, { usuariaId, videoId, ahora }) {
+  const r = await db.query(
+    "update videos set etiquetas_aceptadas_en = coalesce(etiquetas_aceptadas_en, $3), actualizado_en = now() where id = $1 and usuaria_id = $2 and estado = 'listo' returning id",
+    [videoId, usuariaId, ahora],
+  );
+  if (!r.rows.length) throw noEncontrado('Ese video');
+}
+
+/** Sin las dos casillas marcadas, el archivo no se entrega. */
+export async function exigirEtiquetasIA(db, { usuariaId, videoId }) {
+  const fila = (await db.query("select etiquetas_aceptadas_en from videos where id = $1 and usuaria_id = $2 and estado = 'listo'", [videoId, usuariaId])).rows[0];
+  if (!fila) throw noEncontrado('Ese video');
+  if (!fila.etiquetas_aceptadas_en) {
+    throw new ErrorApp(
+      409,
+      'FALTA_ETIQUETA_IA',
+      'Antes de descargarlo, marca las dos casillas: al subirlo a TikTok vas a encender «Contenido generado por IA» y el aviso de contenido comercial.',
+    );
+  }
+}
+
 export async function marcarDescargado(db, { usuariaId, videoId, ahora }) {
   await db.query('update videos set descargado_en = coalesce(descargado_en, $3), actualizado_en = now() where id = $1 and usuaria_id = $2', [
     videoId,

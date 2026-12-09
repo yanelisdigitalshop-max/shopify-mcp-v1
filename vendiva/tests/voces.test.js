@@ -64,7 +64,11 @@ async function subirGrabacion(c, videoId, bytes, tipo = 'audio/webm;codecs=opus'
   });
   return { estado: r.status, json: await r.json() };
 }
-const bajar = (c, id) => fetch(`${s.base}/api/videos/${id}/descargar`, { headers: { cookie: c.cookie } });
+// Como la app: primero las dos casillas de la etiqueta de IA (paso 2), luego la descarga.
+const bajar = async (c, id) => {
+  await c.post(`/api/videos/${id}/etiquetas-ia`, { ia: true, comercial: true });
+  return fetch(`${s.base}/api/videos/${id}/descargar`, { headers: { cookie: c.cookie } });
+};
 
 // ── Voz real ──────────────────────────────────────────────────────────────────
 

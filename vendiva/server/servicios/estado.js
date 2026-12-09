@@ -57,6 +57,8 @@ export function videoPublico(v, voz = null, { almacenConectado = false } = {}) {
     voz: voz ? { tipo: voz.tipo, creditosCobrados: voz.creditos_cobrados, creadoEn: voz.creado_en } : null,
     // Mientras no lo descargue, al abrirlo se le avisa que el enlace de Runway vence.
     descargado: Boolean(v.descargado_en),
+    // Ya marcó las dos casillas de la etiqueta de IA: las descargas siguientes no vuelven a preguntar.
+    etiquetasAceptadas: Boolean(v.etiquetas_aceptadas_en),
     creadoEn: v.creado_en,
   };
 }

@@ -9,13 +9,15 @@
 //     guarda en su almacén (video.guardado): desde ahí se ve y se descarga, y ya no se pierde.
 //     Mientras no esté guardado ni descargado, al abrirlo sale una advertencia con el botón
 //     grande "Descargar video".
+//   - Antes de la PRIMERA descarga de cada video sale la hoja con las dos casillas (etiqueta de
+//     IA y aviso comercial, plan de TikTok paso 2). El servidor tampoco lo entrega sin ellas.
 
 import { useRef, useState } from 'react';
 import { CheckCircle2, ChevronDown, Clapperboard, Cloud, Download, ImageOff, Image as IconoFoto, PlayCircle, Search, Sparkles, TriangleAlert, VolumeX } from 'lucide-react';
-import { AVISO_ETIQUETA_IA, DURACION_VIDEO_SEGUNDOS, MOTOR_VIDEO, TIPOS_VIDEO, VIDEOS_POR_TIPO, formatoNumero, videoDelPlan } from '../../shared/datos.js';
+import { AVISO_ETIQUETA_IA, CASILLAS_ETIQUETA_IA, DURACION_VIDEO_SEGUNDOS, MOTOR_VIDEO, TIPOS_VIDEO, VIDEOS_POR_TIPO, formatoNumero, videoDelPlan } from '../../shared/datos.js';
 import { CreditNotice } from '../componentes/CreditNotice.jsx';
 import { BotonCopiar, SelectorModo } from '../componentes/ScriptCard.jsx';
-import { AvisoError, Boton, Hoja, Puntos, Tarjeta } from '../componentes/base.jsx';
+import { AvisoError, Boton, Casilla, Hoja, Puntos, Tarjeta } from '../componentes/base.jsx';
 import { useAccion, useEstado } from '../estado/Estado.jsx';
 import { VozDelVideo } from '../componentes/VozDelVideo.jsx';
 import { BotonProgramar } from '../componentes/Programar.jsx';
@@ -198,6 +200,34 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
     setAdvertencia(true);
   };
 
+  // Paso 2 del plan de TikTok: antes de la PRIMERA descarga de cada video, las dos casillas
+  // (etiqueta de IA y aviso comercial). Después ya no se vuelve a preguntar.
+  const [etiquetas, setEtiquetas] = useState(false);
+  const [marcadas, setMarcadas] = useState({ ia: false, comercial: false });
+  const conEtiquetas = useAccion(() => acciones.aceptarEtiquetasYDescargar(video.id), {
+    alExito: () => {
+      setEtiquetas(false);
+      setAdvertencia(false);
+    },
+  });
+  const abrirEtiquetas = () => {
+    conEtiquetas.limpiar();
+    setMarcadas({ ia: false, comercial: false });
+    setAdvertencia(false);
+    setEtiquetas(true);
+  };
+  /** Todos los botones "Descargar" pasan por aquí. */
+  const pedirDescarga = async () => {
+    if (!video.etiquetasAceptadas) return abrirEtiquetas();
+    const r = await descarga.ejecutar();
+    // El servidor dice que falta marcar las casillas (por ejemplo, el estado estaba viejo).
+    if (!r.ok && r.error?.codigo === 'FALTA_ETIQUETA_IA') {
+      descarga.limpiar();
+      abrirEtiquetas();
+    }
+    return r;
+  };
+
   const creandose = enCurso(video);
   const listo = video?.estado === 'listo';
   const fallido = video?.estado === 'fallido';
@@ -286,7 +316,7 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
                 <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-orange-800" aria-hidden="true" />
                 {esApp() ? 'Ya lo guardaste: está en tu galería, en el álbum Vendiva.' : 'Ya lo descargaste: está en las descargas de tu teléfono.'}
               </p>
-              <Boton variante="secundario" className="min-h-12" icono={Download} onClick={() => descarga.ejecutar()} cargando={descarga.cargando} textoCargando="Descargando…">
+              <Boton variante="secundario" className="min-h-12" icono={Download} onClick={pedirDescarga} cargando={descarga.cargando} textoCargando="Descargando…">
                 Descargar otra vez
               </Boton>
             </>
@@ -296,7 +326,7 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
                 <Cloud className="mt-0.5 h-5 w-5 shrink-0 text-orange-800" aria-hidden="true" />
                 Guardado en Vendiva: no se pierde. Descárgalo cuando lo vayas a subir a TikTok.
               </p>
-              <Boton icono={Download} onClick={() => descarga.ejecutar()} cargando={descarga.cargando} textoCargando="Descargando…">
+              <Boton icono={Download} onClick={pedirDescarga} cargando={descarga.cargando} textoCargando="Descargando…">
                 Descargar video
               </Boton>
             </>
@@ -307,7 +337,7 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
                   <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
                   Todavía no lo descargas. El enlace de Runway vence en 24 a 48 horas.
                 </p>
-                <Boton className="mt-3" icono={Download} onClick={() => descarga.ejecutar()} cargando={descarga.cargando} textoCargando="Descargando…">
+                <Boton className="mt-3" icono={Download} onClick={pedirDescarga} cargando={descarga.cargando} textoCargando="Descargando…">
                   Descargar video
                 </Boton>
               </div>
@@ -334,7 +364,7 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
           <p className="mt-3 text-base leading-snug text-stone-600">{esApp() ? 'Guárdalo ahora: queda en tu galería y lo subes a TikTok cuando quieras.' : 'Descárgalo ahora: queda en las descargas de tu teléfono y lo subes a TikTok cuando quieras.'}</p>
           {descarga.error && <AvisoError className="mt-4" error={descarga.error} alReintentar={descarga.reintentar} reintentando={descarga.cargando} />}
           <div className="mt-6 space-y-3">
-            <Boton icono={Download} className="min-h-16 text-xl" onClick={() => descarga.ejecutar()} cargando={descarga.cargando} textoCargando="Descargando…">
+            <Boton icono={Download} className="min-h-16 text-xl" onClick={pedirDescarga} cargando={descarga.cargando} textoCargando="Descargando…">
               Descargar video
             </Boton>
             <Boton
@@ -347,6 +377,32 @@ function LugarVideo({ producto, tipo, indice, video, modo, alCambiarModo, irA })
             >
               Ver sin descargar
             </Boton>
+          </div>
+        </Hoja>
+      )}
+
+      {listo && (
+        <Hoja abierta={etiquetas} alCerrar={() => !conEtiquetas.cargando && setEtiquetas(false)} titulo={CASILLAS_ETIQUETA_IA.titulo}>
+          <p className="text-lg leading-snug text-stone-700">{CASILLAS_ETIQUETA_IA.intro}</p>
+          <div className="mt-4 space-y-3">
+            {CASILLAS_ETIQUETA_IA.casillas.map((c) => (
+              <Casilla key={c.id} etiqueta={c.texto} marcada={marcadas[c.id]} alCambiar={(v) => setMarcadas((m) => ({ ...m, [c.id]: v }))} />
+            ))}
+          </div>
+          <p className="mt-3 text-base leading-snug text-stone-600">{CASILLAS_ETIQUETA_IA.porQue}</p>
+          {conEtiquetas.error && <AvisoError className="mt-4" error={conEtiquetas.error} alReintentar={conEtiquetas.reintentar} reintentando={conEtiquetas.cargando} />}
+          <div className="mt-6">
+            <Boton
+              icono={Download}
+              className="min-h-16 text-xl"
+              disabled={!marcadas.ia || !marcadas.comercial}
+              onClick={() => conEtiquetas.ejecutar()}
+              cargando={conEtiquetas.cargando}
+              textoCargando="Descargando…"
+            >
+              Descargar video
+            </Boton>
+            {(!marcadas.ia || !marcadas.comercial) && <p className="mt-2 text-center text-base text-stone-600">Marca las dos casillas para descargar.</p>}
           </div>
         </Hoja>
       )}

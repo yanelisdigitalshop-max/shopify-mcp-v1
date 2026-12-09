@@ -137,6 +137,7 @@ test('Gratis: el video de 20 s queda listo cuando terminan los 2 clips, y se ve 
     const parte = await fetch(`${s.base}/api/videos/${v.id}/ver`, { headers: { cookie: c.cookie, range: 'bytes=0-99' } });
     assert.equal(parte.status, 206);
 
+    await c.post(`/api/videos/${v.id}/etiquetas-ia`, { ia: true, comercial: true }); // paso 2: las dos casillas
     const d = await fetch(`${s.base}/api/videos/${v.id}/descargar`, { headers: { cookie: c.cookie } });
     assert.equal(d.status, 200);
     assert.match(d.headers.get('content-disposition'), /-video-corto-1\.mp4"$/);
@@ -469,7 +470,11 @@ async function videoListo() {
   assert.equal(v.estado, 'listo');
   return { c, usuariaId, productoId, id: v.id, tarea };
 }
-const bajar = (c, id) => fetch(`${s.base}/api/videos/${id}/descargar`, { headers: { cookie: c.cookie } });
+// Como la app: primero las dos casillas de la etiqueta de IA (paso 2), luego la descarga.
+const bajar = async (c, id) => {
+  await c.post(`/api/videos/${id}/etiquetas-ia`, { ia: true, comercial: true });
+  return fetch(`${s.base}/api/videos/${id}/descargar`, { headers: { cookie: c.cookie } });
+};
 
 test('descargar: el archivo pasa directo al teléfono y solo entonces queda como descargado', async () => {
   const { c, productoId, id, usuariaId } = await videoListo();

@@ -261,6 +261,19 @@ export function formatoNumero(n) {
 // Reglas de TikTok (revisadas el 9 dic 2026): los videos y las voces hechos con IA se etiquetan
 // al subirlos, y los videos de afiliada llevan además el aviso de contenido comercial. Vendiva no
 // publica sola: se lo recuerda a ella en cada video listo. (Confirmar en el Seller Center de TikTok.)
+// Paso 2 del plan de TikTok: las dos casillas antes de la primera descarga de cada video de IA.
+// Según las reglas de TikTok (revisadas el 9 dic 2026 con fuentes de terceros; hay que
+// confirmarlas en el Seller Center de TikTok).
+export const CASILLAS_ETIQUETA_IA = {
+  titulo: 'Antes de descargarlo',
+  intro: 'Según las reglas de TikTok, este video necesita dos avisos al subirlo. Márcalos para descargar.',
+  casillas: [
+    { id: 'ia', texto: 'Al subirlo a TikTok voy a encender «Contenido generado por IA».' },
+    { id: 'comercial', texto: 'Voy a encender el aviso de contenido comercial (gano comisión).' },
+  ],
+  porQue: 'Si no los enciendes, TikTok puede bajarle el alcance o borrar el video. Solo te lo preguntamos una vez por video.',
+};
+
 export const AVISO_ETIQUETA_IA = {
   titulo: 'Antes de subirlo a TikTok',
   pasos: [
