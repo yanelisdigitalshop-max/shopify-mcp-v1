@@ -133,7 +133,7 @@ export async function crearVideo({ db, ia, runway, reloj, usuariaId, productoId,
         await db.query('update videos set prompt = $2, guion = $3::jsonb, actualizado_en = now() where id = $1', [id, guion.promptTodo, JSON.stringify(guion.guion)]);
         const clips = [];
         for (const plan of planes) {
-          const { tareaId } = await runway.crearVideo({ imagen: foto, prompt: plan.prompt, segundos: DURACION_VIDEO_SEGUNDOS });
+          const { tareaId } = await pedirClip(runway, { imagen: foto, prompt: plan.prompt, segundos: DURACION_VIDEO_SEGUNDOS }, tareasCreadas.length > 0);
           tareasCreadas.push(tareaId);
           clips.push({ tareaId, prompt: plan.prompt, estado: 'procesando', url: null, urlObtenidaEn: null });
         }
@@ -156,6 +156,21 @@ export async function crearVideo({ db, ia, runway, reloj, usuariaId, productoId,
     const fila = (await db.query('select * from videos where id = $1', [id])).rows[0];
     return videoPublico(fila);
   });
+}
+
+/**
+ * Pide un clip a Runway. Si es el 2.º clip y Runway responde "ocupado" (429: la cuenta tiene un
+ * límite de clips a la vez y el 1.º acaba de empezar), espera un momento y lo pide UNA vez más.
+ * Un 429 quiere decir que no se creó nada, así que reintentar no cobra doble.
+ */
+async function pedirClip(runway, pedido, esSegundo) {
+  try {
+    return await runway.crearVideo(pedido);
+  } catch (err) {
+    if (!esSegundo || !(err instanceof ErrorRunway) || err.codigo !== 'RUNWAY_OCUPADO') throw err;
+    await new Promise((ok) => setTimeout(ok, runway.esperaReintentoMs ?? 8000));
+    return runway.crearVideo(pedido);
+  }
 }
 
 /**
@@ -326,11 +341,33 @@ async function borrarUnidosViejos(ahora) {
     const ruta = path.join(CARPETA_UNIDOS, n);
     try {
       const { mtimeMs } = await fs.stat(ruta);
-      if (ahora - mtimeMs > UNIDO_VIVE_MIN * 60000 && !uniendo.has(n.replace(/\.mp4$/, ''))) await fs.rm(ruta, { force: true });
+      // En Windows no se puede borrar un archivo que se está reproduciendo: si falla, se intenta la próxima vez.
+      if (ahora - mtimeMs > UNIDO_VIVE_MIN * 60000) await fs.rm(ruta, { force: true });
     } catch {
       // ya no está
     }
   }
+}
+
+/** El video unido más reciente de esta clave que todavía no venció, o null. */
+async function unidoVigente(clave) {
+  let nombres = [];
+  try {
+    nombres = (await fs.readdir(CARPETA_UNIDOS)).filter((n) => n.startsWith(`${clave}-`) && n.endsWith('.mp4'));
+  } catch {
+    return null;
+  }
+  let mejor = null;
+  for (const n of nombres) {
+    const ruta = path.join(CARPETA_UNIDOS, n);
+    try {
+      const { size, mtimeMs } = await fs.stat(ruta);
+      if (Date.now() - mtimeMs < UNIDO_VIVE_MIN * 60000 && (!mejor || mtimeMs > mejor.mtimeMs)) mejor = { ruta, tamano: size, mtimeMs };
+    } catch {
+      // se borró justo ahora
+    }
+  }
+  return mejor ? { ruta: mejor.ruta, tamano: mejor.tamano } : null;
 }
 
 /** Baja un clip; con `forzar` (o si el enlace es viejo) pide antes un enlace nuevo a Runway. */
@@ -362,16 +399,14 @@ export async function archivoUnido({ db, runway, reloj, usuariaId, videoId }) {
   if (!Array.isArray(v.clips) || !v.clips.length) return null;
 
   const clave = `${v.id}-${crypto.createHash('sha1').update(v.clips.map((c) => c.tareaId).join(',')).digest('hex').slice(0, 12)}`;
-  const ruta = path.join(CARPETA_UNIDOS, `${clave}.mp4`);
   await fs.mkdir(CARPETA_UNIDOS, { recursive: true });
   await borrarUnidosViejos(Date.now());
-  try {
-    const { size, mtimeMs } = await fs.stat(ruta);
-    if (Date.now() - mtimeMs < UNIDO_VIVE_MIN * 60000) return { ruta, tamano: size };
-  } catch {
-    // todavía no está unido
-  }
+  // Cada armado va a un archivo con nombre nuevo (clave-hora.mp4): nunca se escribe encima de uno que
+  // se puede estar reproduciendo (en Windows eso falla). Se usa el más reciente que siga vigente.
+  const vigente = await unidoVigente(clave);
+  if (vigente) return vigente;
   if (uniendo.has(clave)) return uniendo.get(clave);
+  const ruta = path.join(CARPETA_UNIDOS, `${clave}-${Date.now()}.mp4`);
 
   const trabajo = (async () => {
     const carpeta = await fs.mkdtemp(path.join(os.tmpdir(), 'vendiva-clips-'));

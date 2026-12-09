@@ -48,7 +48,10 @@ async function main() {
   const app = crearApp({ db, config });
   await servirInterfaz(app, config);
 
-  const servidor = app.listen(config.puerto, () => {
+  // Express 5 llama a esta función también cuando NO pudo arrancar (con el error): sin revisarlo
+  // decía «Vendiva lista» aunque el puerto estuviera ocupado por otra Vendiva vieja.
+  const servidor = app.listen(config.puerto, (err) => {
+    if (err) return noArranco(err);
     console.log(`Vendiva lista en http://localhost:${config.puerto}`);
     console.log(`  base de datos: ${db.motor === 'postgres' ? 'PostgreSQL' : `local (${config.dirDatosLocales})`}`);
     console.log(`  Claude: ${config.anthropic.llaveConfigurada ? 'llave puesta' : 'falta la llave (VENDIVA_ANTHROPIC_API_KEY)'}`);
@@ -58,6 +61,16 @@ async function main() {
     console.log(`  Firebase (avisos): ${fcmReal.lista() ? 'credenciales puestas' : 'faltan (VENDIVA_FIREBASE_CUENTA_SERVICIO)'}`);
     console.log(`  ElevenLabs: ${config.elevenlabs.llaveConfigurada ? 'llave puesta' : 'falta la llave (VENDIVA_ELEVENLABS_API_KEY)'}`);
   });
+  // Si ya hay otra Vendiva abierta (por ejemplo, en otra ventana), se dice claro en vez de caerse.
+  function noArranco(err) {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`Vendiva NO arrancó: el puerto ${config.puerto} ya está en uso. Seguramente hay otra ventana con Vendiva abierta (la versión vieja). Ciérrala con Ctrl+C y vuelve a arrancar.`);
+    } else {
+      console.error('Vendiva no pudo arrancar:', err.message);
+    }
+    process.exit(1);
+  }
+  servidor.on('error', noArranco);
 
   // Recoge los videos que Runway termina (tardan de 1 a 5 minutos).
   const pararRevisor = iniciarRevisorVideos({ db, runway: runwayReal });

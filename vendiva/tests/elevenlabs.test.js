@@ -70,3 +70,11 @@ test('errores de ElevenLabs: llave, saldo, ocupado, petición, caído y sin cone
     (e) => e.codigo === 'VOZ_FALLO',
   );
 });
+
+test('402 (el plan de ElevenLabs no permite esa voz por la API): no se ofrece reintentar', async () => {
+  const cuerpo = { detail: { type: 'payment_required', code: 'paid_plan_required', status: 'payment_required', message: 'Free users cannot use library voices via the API.' } };
+  await assert.rejects(
+    generarVoz({ texto: 'x' }, { env: ENV, pedir: async () => new Response(JSON.stringify(cuerpo), { status: 402 }) }),
+    (e) => e.codigo === 'VOZ_SIN_PERMISO' && e.reintentable === false && /no está disponible/.test(e.message) && /grabar tu propia voz/.test(e.message),
+  );
+});

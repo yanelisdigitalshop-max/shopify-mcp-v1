@@ -47,6 +47,11 @@ function traducir(estadoHttp, cuerpo) {
   if (/quota|credit/i.test(estado)) {
     return new ErrorVoz('VOZ_SIN_SALDO', 'La voz de IA no está disponible en este momento. Ya quedó anotado para revisarlo.', { detalle });
   }
+  // 402 (prueba real del 9 dic 2026): el plan de ElevenLabs no permite esa voz por la API
+  // ("paid_plan_required"). Reintentar no sirve: se dice que no está disponible.
+  if (estadoHttp === 402 || /payment_required|paid_plan_required/i.test(estado)) {
+    return new ErrorVoz('VOZ_SIN_PERMISO', 'La voz de IA no está disponible en este momento. Mientras tanto puedes grabar tu propia voz, que es gratis.', { detalle });
+  }
   if (estadoHttp === 401 || estadoHttp === 403) {
     return new ErrorVoz('VOZ_SIN_PERMISO', 'La voz de IA no está disponible en este momento. Ya quedó anotado para revisarlo.', { detalle });
   }

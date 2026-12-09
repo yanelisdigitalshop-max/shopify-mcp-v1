@@ -26,7 +26,7 @@ beforeEach(() => {
   rw.llamadas.length = 0;
   iaRespuesta = null;
   rw.fotos.length = 0;
-  Object.assign(rw.control, { lista: true, fallarFoto: null, fallarCrear: null, fallarCrearEn: null, archivo: null, resultado: 'listo', demoraMs: 0 });
+  Object.assign(rw.control, { lista: true, fallarFoto: null, fallarCrear: null, fallarCrearEn: null, fallarCrearDesde: null, archivo: null, resultado: 'listo', demoraMs: 0 });
 });
 
 /** Cuenta con un producto guardado desde el buscador (trae la foto de FastMoss). */
@@ -160,18 +160,34 @@ test('Gratis: si uno de los 2 clips falla, se cancela el otro y el video gratis 
   assert.ok(rw.llamadas.some((l) => l.tipo === 'cancelar' && l.id === clips[1].tareaId), 'se canceló el clip 2');
 });
 
-test('Gratis: si Runway acepta el clip 1 y falla al pedir el clip 2, se cancela el 1 y no se cobra', async () => {
+test('Gratis: si Runway está ocupado al pedir el clip 2, espera y lo pide una vez más (y el video sale)', async () => {
+  const { c, productoId } = await conProducto();
+  rw.control.fallarCrear = errorRunwayOcupado();
+  rw.control.fallarCrearEn = 2; // solo la 2.ª llamada falla
+  try {
+    const r = await crear(c, productoId, { tipo: 'corto', indice: 1, costoAceptado: 0 });
+    assert.equal(r.estado, 201, JSON.stringify(r.json));
+    assert.equal(r.json.video.clips, 2);
+  } finally {
+    rw.control.fallarCrearEn = null;
+  }
+  assert.equal(rw.llamadas.filter((l) => l.tipo === 'crear').length, 3, 'clip 1, clip 2 (ocupado) y clip 2 otra vez');
+  assert.equal(rw.llamadas.filter((l) => l.tipo === 'cancelar').length, 0);
+});
+
+test('Gratis: si Runway acepta el clip 1 y el clip 2 sigue fallando, se cancela el 1 y no se cobra', async () => {
   const { c, usuariaId, productoId } = await conProducto();
   await s.db.query('update usuarias set video_gratis_usado = true, creditos_paquete = 40 where id = $1', [usuariaId]);
   rw.control.fallarCrear = errorRunwayOcupado();
-  rw.control.fallarCrearEn = 2;
+  rw.control.fallarCrearDesde = 2; // la 2.ª y el reintento fallan
   try {
     const r = await crear(c, productoId, { tipo: 'corto', indice: 1, costoAceptado: 40 });
     assert.equal(r.estado, 503);
     assert.match(r.json.error.mensaje, /No se gastó ningún crédito/);
   } finally {
-    rw.control.fallarCrearEn = null;
+    rw.control.fallarCrearDesde = null;
   }
+  assert.equal(rw.llamadas.filter((l) => l.tipo === 'crear').length, 3, 'un solo reintento');
   const primera = rw.llamadas.find((l) => l.tipo === 'crear');
   assert.ok(primera);
   assert.ok(rw.llamadas.some((l) => l.tipo === 'cancelar'), 'se canceló el clip que sí se pidió');
@@ -513,4 +529,31 @@ test('unir guiones: corre los tiempos del clip 2; si un tiempo no se entiende, l
   const { guion } = unirGuiones([plan(['0-3 s', '3–10 s'], 'Uno'), plan(['0-2,5 s', 'al final'], 'Dos')], 10);
   assert.deepEqual(guion.sinCamara.map((x) => x.tiempo), ['0-3 s', '3–10 s', '10-12.5 s', '10 s + al final']);
   assert.deepEqual(guion.partes.map((x) => x.gancho), ['Uno', 'Dos']);
+});
+
+test('el video unido se vuelve a armar en un archivo NUEVO (no escribe encima del que se reproduce)', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { c, productoId } = await conProducto();
+  const r = await crear(c, productoId, { tipo: 'corto', indice: 1, costoAceptado: 0 });
+  rw.terminarProcesando('listo');
+  await revisarVideos({ db: s.db, runway: rw });
+  rw.control.archivo = videoSinSonido(1);
+  try {
+    const carpeta = path.join(os.tmpdir(), 'vendiva-videos-unidos');
+    const delVideo = () => fs.readdirSync(carpeta).filter((n) => n.startsWith(r.json.video.id));
+    assert.equal((await fetch(`${s.base}/api/videos/${r.json.video.id}/ver`, { headers: { cookie: c.cookie } })).status, 200);
+    const [primero] = delVideo();
+    // Pasan 16 minutos: el armado vencido no se pisa; se crea otro con nombre nuevo.
+    const viejo = new Date(Date.now() - 16 * 60000);
+    fs.utimesSync(path.join(carpeta, primero), viejo, viejo);
+    const ver = await fetch(`${s.base}/api/videos/${r.json.video.id}/ver`, { headers: { cookie: c.cookie } });
+    assert.equal(ver.status, 200);
+    await ver.arrayBuffer();
+    const ahora = delVideo();
+    assert.ok(ahora.some((n) => n !== primero), `hay un armado nuevo: ${ahora}`);
+  } finally {
+    rw.control.archivo = null;
+  }
 });

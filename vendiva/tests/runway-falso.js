@@ -5,7 +5,7 @@ export function crearRunwayFalso() {
   const llamadas = [];
   const fotos = []; // fotos que se bajaron para mandarlas a Runway
   const tareas = new Map(); // id -> { estado, url, consultas }
-  const control = { lista: true, fallarFoto: null, fallarCrear: null, resultado: 'listo', demoraMs: 0, siguienteUrl: 1 };
+  const control = { lista: true, fallarFoto: null, fallarCrear: null, fallarCrearDesde: null, resultado: 'listo', demoraMs: 0, siguienteUrl: 1 };
   let siguienteTarea = 1; // nunca se reinicia: cada tarea tiene su propio número
   const vigentes = new Set(); // enlaces que todavía sirven (los de Runway vencen)
   const enlace = () => {
@@ -18,6 +18,7 @@ export function crearRunwayFalso() {
     tareas,
     control,
     lista: () => control.lista,
+    esperaReintentoMs: 0, // en las pruebas no se espera para reintentar el clip 2
     fotos,
     /** Como la real: baja la foto y la devuelve como data URI (aquí, sin bajar nada). */
     async fotoParaVideo(url) {
@@ -28,7 +29,8 @@ export function crearRunwayFalso() {
     async crearVideo(p) {
       llamadas.push({ tipo: 'crear', ...p });
       if (control.demoraMs) await new Promise((ok) => setTimeout(ok, control.demoraMs));
-      if (control.fallarCrear && (control.fallarCrearEn == null || llamadas.filter((l) => l.tipo === 'crear').length === control.fallarCrearEn)) throw control.fallarCrear;
+      const n = llamadas.filter((l) => l.tipo === 'crear').length;
+      if (control.fallarCrear && (control.fallarCrearEn == null || n === control.fallarCrearEn) && (control.fallarCrearDesde == null || n >= control.fallarCrearDesde)) throw control.fallarCrear;
       const id = `tarea-${siguienteTarea++}`;
       tareas.set(id, { estado: 'procesando', url: null });
       return { tareaId: id };
