@@ -261,6 +261,10 @@ export function formatoNumero(n) {
 // Paso 3 del plan de TikTok: antes de las casillas, ella confirma que el producto se ve como el real.
 // Según las reglas de TikTok, la IA no puede cambiar el color, la forma, el tamaño ni la etiqueta del
 // producto (revisado el 9 dic 2026 con fuentes de terceros; confirmarlo en el Seller Center de TikTok).
+// Paso 5 del plan de TikTok: subir muchos videos de golpe se ve como spam y TikTok baja el alcance.
+// Tope de publicaciones programadas por día (el día se cuenta en ZONA_HORARIA). La dueña puede cambiarlo.
+export const MAX_PUBLICACIONES_POR_DIA = 3;
+
 // Tope de devoluciones por "producto distinto" al mes (créditos de video o video gratis), para que no se abuse.
 export const MAX_DEVOLUCIONES_DISTINTO_MES = 2;
 

@@ -4,8 +4,11 @@
 // la hora, Hoy le dice "Te toca publicar" y ella lo marca como publicado.
 // Vendiva NO publica en TikTok: ella sube el video a mano.
 // Es gratis e ilimitado en todos los planes: no toca créditos.
+// Paso 5 del plan de TikTok: a lo más MAX_PUBLICACIONES_POR_DIA el mismo día (en ZONA_HORARIA),
+// porque subir muchos videos de golpe se ve como spam y TikTok baja el alcance.
 
 import crypto from 'node:crypto';
+import { MAX_PUBLICACIONES_POR_DIA, ZONA_HORARIA } from '../../shared/datos.js';
 import { PROGRAMAR } from '../../shared/programar.js';
 import { ErrorApp, noEncontrado } from '../errores.js';
 import { anotarHistorial } from './estado.js';
@@ -28,6 +31,64 @@ function revisarHora(programadaPara, ahora) {
     throw new ErrorApp(400, 'HORA_LEJANA', m, { campos: { programadaPara: m } });
   }
   return fecha;
+}
+
+// ── Tope por día (paso 5) ────────────────────────────────────────────────────
+
+const formatoDia = new Intl.DateTimeFormat('en-CA', { timeZone: ZONA_HORARIA, year: 'numeric', month: '2-digit', day: '2-digit' });
+const formatoDesfase = new Intl.DateTimeFormat('en-US', { timeZone: ZONA_HORARIA, timeZoneName: 'longOffset' });
+
+/** 'AAAA-MM-DD' de una fecha en la hora de la app (ZONA_HORARIA), no en la del servidor. */
+export function diaEnZona(fecha) {
+  return formatoDia.format(fecha);
+}
+
+/** Minutos de diferencia con UTC en ZONA_HORARIA ese momento (-300 en invierno, -240 en verano). */
+function desfaseMin(fecha) {
+  const m = /GMT([+-])(\d{2}):(\d{2})/.exec(formatoDesfase.formatToParts(fecha).find((p) => p.type === 'timeZoneName')?.value ?? '');
+  return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0;
+}
+
+/** La misma hora del reloj, `dias` días después (aunque en medio cambie el horario de verano). */
+export function mismaHoraEnDias(fecha, dias) {
+  const c = new Date(fecha.getTime() + dias * DIA);
+  return new Date(c.getTime() + (desfaseMin(fecha) - desfaseMin(c)) * MINUTO);
+}
+
+/**
+ * Si ese día (en ZONA_HORARIA) ya tiene MAX_PUBLICACIONES_POR_DIA, no deja programar otra y sugiere
+ * el siguiente día libre a la misma hora. Cuentan las pendientes y las ya publicadas de ese día;
+ * `sinContar` es la que se está moviendo (no se cuenta a sí misma).
+ */
+async function revisarTopeDelDia(t, usuariaId, fecha, ahora, sinContar = null) {
+  const { rows } = await t.query('select id, programada_para from publicaciones where usuaria_id = $1 and programada_para >= $2', [
+    usuariaId,
+    new Date(Math.min(fecha.getTime(), ahora.getTime()) - 2 * DIA),
+  ]);
+  const porDia = new Map();
+  for (const r of rows) {
+    if (r.id === sinContar) continue;
+    const d = diaEnZona(new Date(r.programada_para));
+    porDia.set(d, (porDia.get(d) ?? 0) + 1);
+  }
+  const dia = diaEnZona(fecha);
+  if ((porDia.get(dia) ?? 0) < MAX_PUBLICACIONES_POR_DIA) return;
+
+  let sugerencia = null;
+  const tope = ahora.getTime() + PROGRAMAR.diasMaximo * DIA;
+  for (let k = 1; k <= PROGRAMAR.diasMaximo; k += 1) {
+    const c = mismaHoraEnDias(fecha, k);
+    if (c.getTime() > tope) break;
+    if ((porDia.get(diaEnZona(c)) ?? 0) < MAX_PUBLICACIONES_POR_DIA) {
+      sugerencia = c;
+      break;
+    }
+  }
+  const m = `Ya tienes ${MAX_PUBLICACIONES_POR_DIA} publicaciones ese día. Para que TikTok no lo vea como spam, elige otro día.`;
+  throw new ErrorApp(409, 'DIA_LLENO', m, {
+    reintentable: false,
+    datos: { dia, max: MAX_PUBLICACIONES_POR_DIA, sugerencia: sugerencia?.toISOString() ?? null },
+  });
 }
 
 export function publicacionPublica(p) {
@@ -123,6 +184,7 @@ export async function programar(db, { usuariaId, que, programadaPara, ahora }) {
       )
     ).rows[0];
     if (existente) {
+      await revisarTopeDelDia(t, usuariaId, fecha, ahora, existente.id);
       const { rows } = await t.query(
         'update publicaciones set programada_para = $2, actualizado_en = $3, notificada_en = null where id = $1 returning *',
         [existente.id, fecha, ahora],
@@ -139,6 +201,7 @@ export async function programar(db, { usuariaId, que, programadaPara, ahora }) {
         { reintentable: false },
       );
     }
+    await revisarTopeDelDia(t, usuariaId, fecha, ahora);
 
     const { rows } = await t.query(
       `insert into publicaciones (id, usuaria_id, producto_id, tipo, creacion_id, numero, video_id, titulo, programada_para, creado_en, actualizado_en)
@@ -164,6 +227,7 @@ export async function cambiarPublicacion(db, { usuariaId, id, cambios, ahora }) 
     if (cambios.programadaPara !== undefined) {
       if (p.publicada_en) throw new ErrorApp(409, 'YA_PUBLICADA', 'Esta ya la marcaste como publicada.');
       const fecha = revisarHora(cambios.programadaPara, ahora);
+      await revisarTopeDelDia(t, usuariaId, fecha, ahora, p.id);
       await t.query('update publicaciones set programada_para = $2, actualizado_en = $3, notificada_en = null where id = $1', [id, fecha, ahora]);
     }
 

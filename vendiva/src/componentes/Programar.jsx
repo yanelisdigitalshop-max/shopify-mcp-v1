@@ -3,8 +3,9 @@
 // recuerda en Hoy que le toca publicar, y ella lo sube a mano.
 
 import { useEffect, useState } from 'react';
-import { CalendarClock, CalendarPlus, Trash2 } from 'lucide-react';
+import { CalendarClock, CalendarPlus, CalendarX2, Trash2 } from 'lucide-react';
 import { PROGRAMAR, horaDeTexto } from '../../shared/programar.js';
+import { MAX_PUBLICACIONES_POR_DIA } from '../../shared/datos.js';
 import { AvisoError, Boton, Campo, Hoja } from './base.jsx';
 import { useAccion, useEstado } from '../estado/Estado.jsx';
 import { activarNotificaciones } from '../nativo.js';
@@ -96,6 +97,15 @@ export function HojaProgramar({ abierta, alCerrar, titulo, sugerida, existente, 
   };
 
   const errorCampo = aviso ?? error?.campos?.programadaPara ?? null;
+  // Paso 5 del plan de TikTok: ese día ya tiene el máximo. El servidor sugiere el siguiente día libre.
+  const diaLleno = error?.codigo === 'DIA_LLENO' ? error : null;
+  const sugerencia = diaLleno?.datos?.sugerencia ?? null;
+  const usarSugerencia = () => {
+    const d = new Date(sugerencia);
+    setDia(diaLocal(d));
+    setHora(horaLocal(d));
+    alGuardar(sugerencia);
+  };
 
   return (
     <Hoja abierta={abierta} alCerrar={() => !guardando && !quitando && alCerrar()} titulo={existente ? 'Cambiar la hora' : 'Programar para publicar'}>
@@ -105,9 +115,23 @@ export function HojaProgramar({ abierta, alCerrar, titulo, sugerida, existente, 
         <Campo etiqueta="Día" type="date" value={dia} min={diaLocal(hoy)} max={diaLocal(limite)} onChange={(e) => setDia(e.target.value)} />
         <Campo etiqueta="Hora" type="time" value={hora} onChange={(e) => setHora(e.target.value)} error={errorCampo} />
         <p className="text-base leading-snug text-stone-600">
-          Vendiva no publica por ti. A esa hora te avisamos (en <strong className="font-semibold text-stone-900">Hoy</strong>, y en la app del teléfono con una notificación si la aceptas), y tú lo subes a TikTok.
+          Máximo {MAX_PUBLICACIONES_POR_DIA} publicaciones por día, para que TikTok no lo vea como spam. Vendiva no publica por ti. A esa hora te avisamos (en <strong className="font-semibold text-stone-900">Hoy</strong>, y en la app del teléfono con una notificación si la aceptas), y tú lo subes a TikTok.
         </p>
-        {error && !error.campos && <AvisoError error={error} />}
+        {diaLleno ? (
+          <div className="rounded-2xl bg-amber-100 p-4 ring-1 ring-inset ring-amber-300/70" role="alert">
+            <p className="flex items-start gap-2 text-base font-semibold leading-snug text-amber-950">
+              <CalendarX2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+              {diaLleno.message}
+            </p>
+            {sugerencia && (
+              <Boton variante="secundario" className="mt-3 min-h-12" icono={CalendarPlus} onClick={usarSugerencia} disabled={guardando}>
+                Usar {nombreDelDia(sugerencia).toLowerCase() === 'mañana' ? 'mañana' : `el ${nombreDelDia(sugerencia).charAt(0).toLowerCase()}${nombreDelDia(sugerencia).slice(1)}`} a las {soloHora(sugerencia)}
+              </Boton>
+            )}
+          </div>
+        ) : (
+          error && !error.campos && <AvisoError error={error} />
+        )}
         <Boton type="submit" icono={CalendarPlus} cargando={guardando} textoCargando="Guardando…" disabled={quitando}>
           {existente ? 'Guardar la hora nueva' : 'Programar'}
         </Boton>
